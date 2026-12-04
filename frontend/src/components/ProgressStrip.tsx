@@ -14,7 +14,6 @@ export function ProgressStrip() {
   const docId = useDocStore((s) => s.activeId);
   const job = useTranslationStore((s) => s.job);
   const currentPage = useViewStore((s) => s.currentPage);
-  const requestPageNav = useViewStore((s) => s.requestPageNav);
   const [pages, setPages] = useState<PageProgress[]>([]);
   const [hover, setHover] = useState<PageProgress | null>(null);
   const lastFetch = useRef(0);
@@ -74,7 +73,7 @@ export function ProgressStrip() {
             aria-label={`第 ${p.page_no} 页：${p.total ? `已译 ${p.done}/${p.total}` : '无文字'}${p.failed ? `，${p.failed} 个失败` : ''}`}
             onMouseEnter={() => setHover(p)}
             onFocus={() => setHover(p)}
-            onClick={() => requestPageNav(p.page_no)}
+            onClick={() => useViewStore.getState().jumpPage(p.page_no)}
           />
         ))}
         {currentPage >= 1 && currentPage <= pages.length && (

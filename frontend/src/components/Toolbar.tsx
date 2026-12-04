@@ -45,6 +45,7 @@ export function Toolbar() {
   const currentPage = useViewStore((s) => s.currentPage);
   const pageCount = useViewStore((s) => s.pageCount);
   const requestPageNav = useViewStore((s) => s.requestPageNav);
+  const jumpPage = useViewStore((s) => s.jumpPage);
   const zoom = useViewStore((s) => s.zoom);
   const setZoom = useViewStore((s) => s.setZoom);
   const zoomIn = useViewStore((s) => s.zoomIn);
@@ -303,7 +304,7 @@ export function Toolbar() {
           title="第一页"
           aria-label="第一页"
           disabled={currentPage <= 1}
-          onClick={() => requestPageNav(1)}
+          onClick={() => jumpPage(1)}
         >
           <Icon name="first" />
         </button>
@@ -327,13 +328,13 @@ export function Toolbar() {
             onChange={(e) => setPageInput(e.target.value)}
             onBlur={() => {
               const v = parseInt(pageInput, 10);
-              if (!Number.isNaN(v)) requestPageNav(clampPage(v));
+              if (!Number.isNaN(v)) jumpPage(clampPage(v));
               else setPageInput(String(currentPage));
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 const v = parseInt(pageInput, 10);
-                if (!Number.isNaN(v)) requestPageNav(clampPage(v));
+                if (!Number.isNaN(v)) jumpPage(clampPage(v));
                 else setPageInput(String(currentPage));
                 (e.target as HTMLInputElement).blur();
               }
@@ -357,7 +358,7 @@ export function Toolbar() {
           title="最后一页"
           aria-label="最后一页"
           disabled={pageCount > 0 && currentPage >= pageCount}
-          onClick={() => requestPageNav(pageCount)}
+          onClick={() => jumpPage(pageCount)}
         >
           <Icon name="last" />
         </button>

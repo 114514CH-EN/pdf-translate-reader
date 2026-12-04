@@ -211,4 +211,8 @@ export const EN: Record<string, string> = {
   '估算按字数计算、输入按缓存未命中计价（实际命中缓存会更便宜），以服务商返回的用量为准，可在 设置 → 用量与费用 查看。':
     'The estimate goes by character count and prices input as not cached (cache hits make it cheaper). The provider’s own figures are what counts: see Settings → Usage & cost.',
   切换到中文界面: '切换到中文界面',
+  // thumbnails and jump back
+  缩略图: 'Thumbnails', 收起缩略图: 'Hide thumbnails', 打开缩略图: 'Show thumbnails', '缩略图 开/关': 'Thumbnails on/off',
+  部分翻译: 'Partly translated', 有翻译失败的段落: 'Some paragraphs failed', 没有文字: 'No text', 有高亮: 'highlights', 有笔记: 'notes',
+  回到跳转前的位置: 'Back to where you were', 返回跳转前的位置: 'Back to where you were', 不用了: 'Dismiss',
 };

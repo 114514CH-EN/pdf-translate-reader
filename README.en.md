@@ -37,6 +37,9 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - Home page: the document you were reading in front, at the page you left it on, with the searchable, sortable library below and a preview when you rest the pointer on a document. The Home tab at the left of the tab strip is always there, and the open document keeps its place
 - Select text to look it up in context, translate it, add it to the glossary, highlight it in five colours or write a note
 - Ctrl+F searches the original and the translation at the same time; remembers where you stopped in each document
+- **Thumbnail rail** (the handle at the left edge, or P): a small picture of every page, marking the current page, pages not yet translated and pages with highlights or notes; click one to go there
+- **Jump back**: after jumping from a thumbnail, the page box, the outline, search, notes or an assistant page reference, "返回第 N 页" appears at the bottom left; click it (or Alt+←) to return, and again to go forward
+- Long documents stay smooth: scrolling and paging through hundreds of pages no longer stutters; far pages show their thumbnail first and are drawn sharp once you stop
 - Focus reading (F) hides every bar and leaves just the two pages
 - 9 themes: default light / dark, e-ink (pages in greyscale or original colour), soft green, Swiss, glass, OLED, neo-brutalist, organic; in dark themes pages can be dimmed or inverted for night reading
 

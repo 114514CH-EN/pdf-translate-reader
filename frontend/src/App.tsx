@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.11.26-1';
+const EXPECTED_BACKEND = '2026.12.04-1';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -10,6 +10,7 @@ import { PageAbsoluteView } from './components/PageAbsoluteView';
 import { FlowTranslationPane } from './components/FlowTranslationPane';
 import { PaperSearch } from './components/PaperSearch';
 import { CitationHover } from './components/CitationHover';
+import { JumpBack, ThumbRail } from './components/ThumbRail';
 import { Sidebar } from './components/Sidebar';
 import { FormulaEditor } from './components/FormulaEditor';
 import { PlaceTool } from './components/PlaceTool';
@@ -76,6 +77,9 @@ export default function App() {
   const mode = useViewStore((s) => s.mode);
   const leftPanePct = useViewStore((s) => s.leftPanePct);
   const panes = useViewStore((s) => s.panes);
+  const thumbsOpen = useViewStore((s) => s.thumbsOpen);
+  // 返回 belongs to the document it was made in
+  useEffect(() => useViewStore.getState().dropJumpHistory(), [activeId]);
   const setLeftPanePct = useViewStore((s) => s.setLeftPanePct);
   const requestPageNav = useViewStore((s) => s.requestPageNav);
   const currentPage = useViewStore((s) => s.currentPage);
@@ -248,6 +252,12 @@ export default function App() {
         case 'toggleMode':
           view.setMode(view.mode === 'page' ? 'flow' : 'page');
           break;
+        case 'toggleThumbs':
+          view.toggleThumbs();
+          break;
+        case 'jumpBack':
+          view.jumpBack();
+          break;
         case 'cyclePanes':
           view.setPanes(view.panes === 'both' ? 'tgt' : view.panes === 'tgt' ? 'src' : 'both');
           break;
@@ -395,7 +405,22 @@ export default function App() {
             <HomeView />
           ) : (
           <>
+          {!focusMode &&
+            (thumbsOpen ? (
+              <ThumbRail docId={activeId} />
+            ) : (
+              <button
+                type="button"
+                className="thumb-handle"
+                title="缩略图（P）"
+                aria-label="打开缩略图"
+                onClick={() => useViewStore.getState().toggleThumbs()}
+              >
+                <Icon name="thumbs" size={14} />
+              </button>
+            ))}
           <div className={`split panes-${panes}`}>
+          <JumpBack />
           <section
             className="pane pane-left"
             style={panes === 'both' ? { width: `${leftPanePct}%` } : undefined}

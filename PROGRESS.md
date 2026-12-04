@@ -660,6 +660,16 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - **双栏阅读顺序**（`structure._columns_by_text`，EXTRACT_VER 29）：先用宽块（> 页宽 1/4）找出栏，再把窄块按中心归栏、栏间缝隙里的（页码）单独成组；页面没有两栏宽块时沿用原来按中心聚类。以前右栏顶部的短标题（References、4 Conclusion）中心离左栏不够远，被并进左栏，整页变成一栏按高度读，左右交错。
 - 测试：新增 `tests/test_papers.py`（16 个：识别输入、解析 arXiv / OpenAlex、合并排序、DOI、网络故障、拒收网页、内网、导入与去重、无免费全文、论文索引、检索词、论文解读与讲解一节的上下文）与自编双栏样例论文 `tests/data/sample-paper.pdf`（`make_paper_fixture.py` 生成）。pytest 150 passed；79 份测试 PDF 段落 / 格子 / 占位符对比：只有 2 份顺序变化（twocol.pdf 的页码挪到右栏之后、一份导出的左右对照版），内容不变；在用户电脑上用 PyMuPDF 2.1 读取其 18 份文件（不上传）：阅读顺序零变化。界面：Playwright 跑通找论文（本地模拟 OpenAlex / arXiv）、导入去重、目录跳转、两栏的引用和图表悬停、论文解读与讲解（本地模拟模型）、连续阅读、三种分栏与刷新后记忆、900–1400px 工具栏不折行；旧数据升级后整站巡检通过。
 
+### M65 长文档：滚动卡顿、缩略图栏、返回上一处 + v1.18.1（2026-12-04）✅
+
+- **页定位改二分**（`useSyncScroll.ts`）：每个滚动容器的 `.pdf-page` 列表缓存在 WeakMap，MutationObserver 标脏才重算；`pageAtTop` / `pageAtFraction` 二分查找；`topAnchor` 只扫当前页和下一页的块（以前每帧扫全部块）。`PdfPane` 的滚动处理改用 `pageAtFraction`。
+- **原文页渲染**（`PdfPane.tsx`）：渲染到离屏 canvas 再一次画上；滚动中（最后一次滚动 120ms 内）推迟新页渲染；ImageBitmap LRU（8 页，按文档指纹 + 页 + 缩放 + DPR），回到刚看过的页直接画；缩放变化时先用任意缓存版本拉伸占位；文字层放到 `requestIdleCallback`。没画好的页先显示后端缩略图（`pdf-thumb-under`），不再出现「渲染中…」闪白。缩略图只在已加载的 PDF 属于当前文档时请求（切换文档的瞬间旧 PDF 页数会配上新文档编号）。
+- **译文页**：`PageAbsoluteView` 的 `AbsolutePage` 改 `memo`，非当前页不接 hover / 失败集合，滚动时不再整页重渲染。逐句对照（`FlowTranslationPane`）按 ResizeObserver 量出的高度虚拟化：离当前页 6 页以外、量过高度、非编辑模式的页只留一个等高空壳（保留 `__page_n` 锚点）。
+- **缩略图**：后端 `GET /api/documents/{id}/pages/{n}/thumb.jpg`（宽 180，JPEG q72，按 ASSET_VER 缓存到文档目录）。前端 `ThumbRail.tsx`：懒加载列表、当前页高亮并自动跟随（鼠标在栏上时不跟）、每页底部翻译状态条、有高亮 / 笔记的页角折标；开关 P，记在 `pdftr.thumbs`；专注模式下隐藏。
+- **返回上一处**：`view.jumpPage(page, frac)` 跳一页以上时记下当前位置（最多 20 条），`jumpBack` 来回切换；左下角「返回第 N 页」胶囊（可关），Alt+←。工具栏页码 / 首末页、进度条、目录、搜索、笔记、助手（含桌宠）的页码引用都走 `jumpPage`；切换文档清空。
+- 实测（300 页自制文档，从第 200 页起，Chromium 性能面板）：原文页滚动任务时间 6.2s → 3.4s、脚本 1.9s → 0.88s、>50ms 的帧 27 → 1、长任务 2 → 0、打开 2.2s → 1.1s；逐句对照 DOM 节点稳定在 ~2700（以前越往后越多，到 7400+）。
+- 测试：`test_page_thumbnails`；pytest 151 passed。Playwright：缩略图栏 300 项只加载可见的 ~19 张、点击跳转、返回 / Alt+← 来回、栏跟随滚动、P 开关与记忆；逐句对照虚拟化下每步滚动位移准确（最差 1px）；整站巡检（含桌宠页切换文档）通过。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）

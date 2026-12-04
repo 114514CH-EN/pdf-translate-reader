@@ -13,7 +13,6 @@ import { Icon } from './Icon';
 export function SearchBar() {
   const open = useViewStore((s) => s.searchOpen);
   const setOpen = useViewStore((s) => s.setSearchOpen);
-  const requestPageNav = useViewStore((s) => s.requestPageNav);
   const flashBlock = useViewStore((s) => s.flashBlock);
   const docId = useDocStore((s) => s.activeId);
   const [q, setQ] = useState('');
@@ -82,7 +81,7 @@ export function SearchBar() {
     const n = (i + shown.length) % shown.length;
     setIdx(n);
     const h = shown[n];
-    requestPageNav(h.page_no, Math.max(0, h.y - 0.06));
+    useViewStore.getState().jumpPage(h.page_no, Math.max(0, h.y - 0.06));
     // outline the block once its page has rendered
     window.setTimeout(() => flashBlock(String(h.block_id)), 260);
     listRef.current?.querySelector(`[data-hit="${n}"]`)?.scrollIntoView({ block: 'nearest' });

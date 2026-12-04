@@ -187,6 +187,28 @@ def render_original(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
     return out
 
 
+THUMB_WIDTH = 180  # px: the 缩略图 panel, and what the original pane shows until a page is drawn
+
+
+def thumb_path(doc_dir: Path, page_no: int) -> Path:
+    return assets_dir(doc_dir) / f"thumb_{page_no:04d}_v{ASSET_VER}.jpg"
+
+
+def render_thumb(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
+    """A small picture of the page (a few kB: a long document's whole column of them is cheap)."""
+    out = thumb_path(doc_dir, page_no)
+    if out.exists():
+        return out
+    with fitz.open(pdf_path) as pdf:
+        page = pdf.load_page(page_no - 1)
+        scale = THUMB_WIDTH / max(page.rect.width, 1)
+        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False, annots=False)
+        tmp = _tmp_for(out)
+        tmp.write_bytes(pix.tobytes("jpg", jpg_quality=72))
+    _publish(tmp, out)
+    return out
+
+
 def math_png_bytes(page: fitz.Page, bbox, scale: float = 4.0) -> bytes:
     clip = fitz.Rect(bbox) & page.rect
     return page.get_pixmap(clip=clip, matrix=fitz.Matrix(scale, scale), alpha=False, annots=False).tobytes("png")

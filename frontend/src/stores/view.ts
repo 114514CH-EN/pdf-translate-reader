@@ -6,6 +6,38 @@ export type SettingsTab = 'translate' | 'assistant' | 'usage' | 'ui' | 'data';
 export type Panes = 'src' | 'both' | 'tgt';
 
 const PANES_KEY = 'pdftr.panes';
+const THUMBS_KEY = 'pdftr.thumbs';
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeFlag(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    /* private window: for this session only */
+  }
+}
+/** Where the reader is: the page at the top of the visible reading pane and how far into it. */
+function readingSpot(): { page: number; frac: number } | null {
+  const pane = document.querySelector<HTMLElement>(
+    '.pane:not([aria-hidden]) .pdf-pane, .pane:not([aria-hidden]) .translation-pane',
+  );
+  if (!pane) return null;
+  const top = pane.getBoundingClientRect().top + 1;
+  for (const el of Array.from(pane.querySelectorAll<HTMLElement>('[data-page-no]'))) {
+    if (el.parentElement?.closest('[data-page-no]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > top) {
+      const n = Number(el.dataset.pageNo);
+      return n > 0 ? { page: n, frac: r.height > 0 ? Math.min(Math.max((top - r.top) / r.height, 0), 0.98) : 0 } : null;
+    }
+  }
+  return null;
+}
 function readPanes(): Panes {
   try {
     const v = localStorage.getItem(PANES_KEY);
@@ -46,6 +78,18 @@ interface ViewState {
   leftPanePct: number;
   panes: Panes;
   setPanes: (p: Panes) => void;
+  /** 缩略图: the column of page pictures left of the reading area */
+  thumbsOpen: boolean;
+  toggleThumbs: () => void;
+  /**
+   * Going somewhere (a page number typed, the outline, a search hit, a thumbnail…) — not
+   * paging through. Where the reader was is remembered, for 返回 (jumpBack).
+   */
+  jumpPage: (page: number, frac?: number) => void;
+  /** where the reader was before each jump, most recent last */
+  jumpHistory: { page: number; frac: number }[];
+  jumpBack: () => void;
+  dropJumpHistory: () => void;
   /** 找论文: the dialog, and what to search for when it opens (a reference clicked in the text) */
   paperSearch: { open: boolean; query: string; seq: number };
   openPaperSearch: (query?: string) => void;
@@ -107,6 +151,31 @@ export const useViewStore = create<ViewState>((set, get) => ({
   hoverBlockId: null,
   leftPanePct: 48,
   panes: readPanes(),
+  thumbsOpen: readFlag(THUMBS_KEY),
+  toggleThumbs: () => {
+    const thumbsOpen = !get().thumbsOpen;
+    set({ thumbsOpen });
+    writeFlag(THUMBS_KEY, thumbsOpen);
+  },
+  jumpHistory: [],
+  jumpPage: (page, frac = 0) => {
+    const here = readingSpot() ?? { page: get().currentPage, frac: get().navFrac };
+    // a jump to (about) where one already is is not a place to come back from
+    if (Math.abs(here.page + here.frac - (page + frac)) >= 1) {
+      set({ jumpHistory: [...get().jumpHistory, here].slice(-20) });
+    }
+    get().requestPageNav(page, frac);
+  },
+  jumpBack: () => {
+    const hist = get().jumpHistory;
+    const to = hist[hist.length - 1];
+    if (!to) return;
+    const here = readingSpot() ?? { page: get().currentPage, frac: get().navFrac };
+    // where one comes back from is the next place to go back to: two places, back and forth
+    set({ jumpHistory: [...hist.slice(0, -1), here] });
+    get().requestPageNav(to.page, to.frac);
+  },
+  dropJumpHistory: () => set({ jumpHistory: [] }),
   paperSearch: { open: false, query: '', seq: 0 },
   openPaperSearch: (query = '') => set({ paperSearch: { open: true, query, seq: get().paperSearch.seq + 1 } }),
   closePaperSearch: () => set({ paperSearch: { ...get().paperSearch, open: false } }),

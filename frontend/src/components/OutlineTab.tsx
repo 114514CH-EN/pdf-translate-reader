@@ -9,7 +9,7 @@ import { Icon } from './Icon';
 export function jumpTo(page: number, y: number, blockId: number | null, pageHeight?: number) {
   const view = useViewStore.getState();
   const frac = pageHeight ? Math.max(0, y / pageHeight - 0.04) : 0;
-  view.requestPageNav(page, frac);
+  view.jumpPage(page, frac);
   if (blockId != null) window.setTimeout(() => view.flashBlock(String(blockId)), 260);
 }
 

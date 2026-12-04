@@ -14,7 +14,9 @@ export type ShortcutAction =
   | 'toggleTheme'
   | 'openSettings'
   | 'search'
-  | 'focusMode';
+  | 'focusMode'
+  | 'toggleThumbs'
+  | 'jumpBack';
 
 export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   prevPage: '上一页',
@@ -31,6 +33,8 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   openSettings: '打开设置',
   search: '在文档中搜索',
   focusMode: '专注阅读 开/关',
+  toggleThumbs: '缩略图 开/关',
+  jumpBack: '返回跳转前的位置',
 };
 
 export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
@@ -48,6 +52,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   openSettings: 'Ctrl+,',
   search: 'Ctrl+F',
   focusMode: 'F',
+  toggleThumbs: 'P',
+  jumpBack: 'Alt+ArrowLeft',
 };
 
 /** Canonical combo string for a keyboard event, e.g. "Ctrl+Shift+T". null for bare modifiers. */

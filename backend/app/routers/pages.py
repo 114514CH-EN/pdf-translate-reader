@@ -148,6 +148,16 @@ def get_page_original(doc_id: int, page_no: int):
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
+@router.get("/{page_no}/thumb.jpg")
+def get_page_thumb(doc_id: int, page_no: int):
+    doc_dir, pdf_path = _doc_paths(doc_id)
+    try:
+        path = page_assets.render_thumb(doc_dir, pdf_path, page_no)
+    except (ValueError, IndexError) as e:
+        raise HTTPException(404, "页面不存在") from e
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
 @router.get("/{page_no}/figures/{idx}.png")
 def get_page_figure(doc_id: int, page_no: int, idx: int):
     doc_dir, pdf_path = _doc_paths(doc_id)

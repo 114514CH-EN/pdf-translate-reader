@@ -47,6 +47,8 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页$/, (m) => `Stopped at page ${m[1]}`],
+  [/^返回第 (\d+) 页$/, (m) => `Back to page ${m[1]}`],
+  [/^第 (\d+) 页 · ([^·]+?)(?: · (.+))?$/, (m) => `Page ${m[1]}: ${(EN[m[2]] ?? m[2]).toLowerCase()}${m[3] ? `; ${m[3].split('、').map((x) => EN[x] ?? x).join(', ')}` : ''}`],
   [/^第 (\d+) 页$/, (m) => `Page ${m[1]}`],
   [/^共 (\d+) 页$/, (m) => `${m[1]} pages`],
   [/^(\d+) 页$/, (m) => `${m[1]} ${m[1] === '1' ? 'page' : 'pages'}`],

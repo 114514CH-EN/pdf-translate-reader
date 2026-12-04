@@ -36,7 +36,6 @@ export function NotesTab({ docId }: { docId: string }) {
   const updateHighlight = useHighlightStore((s) => s.update);
   const removeHighlight = useHighlightStore((s) => s.remove);
   const setActiveHl = useHighlightStore((s) => s.setActive);
-  const requestPageNav = useViewStore((s) => s.requestPageNav);
   const [hlEditing, setHlEditing] = useState<number | null>(null);
   const [hlText, setHlText] = useState('');
 
@@ -161,7 +160,7 @@ export function NotesTab({ docId }: { docId: string }) {
                     className="badge badge-btn"
                     title="跳到这里"
                     onClick={() => {
-                      requestPageNav(h.page_no, Math.max(0, (h.rects[0]?.[1] ?? 0) - 60) / 842);
+                      useViewStore.getState().jumpPage(h.page_no, Math.max(0, (h.rects[0]?.[1] ?? 0) - 60) / 842);
                       setActiveHl(h.id);
                     }}
                   >

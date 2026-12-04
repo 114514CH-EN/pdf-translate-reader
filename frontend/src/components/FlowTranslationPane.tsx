@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api } from '../api/client';
 import { MathText, OrigFigure, type PageImage } from './MathText';
 import { scrollPageIntoView } from '../hooks/useSyncScroll';
@@ -455,6 +455,28 @@ export function FlowTranslationPane({
 
   // 逐句对照 with only the translation shown: one continuous article
   const article = useViewStore((s) => s.panes === 'tgt') && !editMode;
+
+  // Pages far from the reader keep only their height: a long document read through to the
+  // end otherwise kept every page it had shown, and scrolling grew heavier page by page.
+  const heights = useRef(new Map<number, number>());
+  const sizer = useRef<ResizeObserver | null>(null);
+  useEffect(() => {
+    heights.current.clear();
+  }, [docId, article, editMode]);
+  useEffect(() => {
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const n = Number((e.target as HTMLElement).dataset.pageNo);
+        if (n > 0 && (e.target as HTMLElement).dataset.measured === '1') heights.current.set(n, e.target.getBoundingClientRect().height);
+      }
+    });
+    sizer.current = ro;
+    return () => ro.disconnect();
+  }, []);
+  const measure = (el: HTMLElement | null) => {
+    if (el && sizer.current) sizer.current.observe(el);
+  };
+  const far = (n: number) => Math.abs(n - currentPage) > 6 && heights.current.has(n) && !editMode;
   const total = pageCount || Math.max(currentPage, 1);
   const range: number[] = [];
   for (let n = 1; n <= total; n++) range.push(n);
@@ -465,6 +487,14 @@ export function FlowTranslationPane({
         {range.map((n) => {
           const page = pages[n];
           const blocks = page?.blocks ?? [];
+          if (far(n)) {
+            return (
+              <section key={n} className={`flow-page${article ? ' art-page' : ''} flow-far`} data-page-no={n}
+                style={{ height: heights.current.get(n) }}>
+                <div data-block-id={`__page_${n}`} />
+              </section>
+            );
+          }
           if (article) {
             const img = { url: page?.original, width: page?.width ?? 595, height: page?.height ?? 842 };
             const shown = blocks.filter(
@@ -477,7 +507,7 @@ export function FlowTranslationPane({
             const prevBlocks = pages[n - 1]?.blocks?.filter((b) => b.type !== 'image' && !inMargin(b, pages[n - 1]!.height)) ?? [];
             let prev: Block | undefined = prevBlocks[prevBlocks.length - 1];
             return (
-              <section key={n} className="flow-page art-page" data-page-no={n}>
+              <section key={n} className="flow-page art-page" data-page-no={n} data-measured={page?.loaded ? '1' : '0'} ref={measure}>
                 <div className="art-page-mark" data-block-id={`__page_${n}`}>
                   {n}
                 </div>
@@ -500,7 +530,7 @@ export function FlowTranslationPane({
             );
           }
           return (
-            <section key={n} className="flow-page" data-page-no={n}>
+            <section key={n} className="flow-page" data-page-no={n} data-measured={page?.loaded ? '1' : '0'} ref={measure}>
               <div className="flow-page-header" data-block-id={`__page_${n}`}>
                 第 {n} 页
               </div>

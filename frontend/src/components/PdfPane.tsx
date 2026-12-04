@@ -3,7 +3,8 @@ import * as pdfjs from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { api } from '../api/client';
-import { scrollPageIntoView } from '../hooks/useSyncScroll';
+import { pageAtFraction, scrollPageIntoView } from '../hooks/useSyncScroll';
+import { useDocStore } from '../stores/doc';
 import { useViewStore } from '../stores/view';
 import { HighlightLayer } from './HighlightLayer';
 import { useTranslationStore } from '../stores/translation';
@@ -52,6 +53,46 @@ function BlockOverlay({
   );
 }
 
+/*
+ * Drawing pages without stutter in long documents:
+ *  - a page that was drawn recently is kept as a bitmap, so coming back to it is instant;
+ *  - while the reader is scrolling fast, pages that only fly past are not drawn at all —
+ *    the small thumbnail under the canvas stands in until scrolling pauses;
+ *  - the text layer (selection, look-up) is built when the browser is idle.
+ */
+const bitmaps = new Map<string, ImageBitmap>(); // LRU: oldest first
+const BITMAP_LIMIT = 8;
+function keepBitmap(key: string, bm: ImageBitmap) {
+  bitmaps.get(key)?.close();
+  bitmaps.delete(key);
+  bitmaps.set(key, bm);
+  while (bitmaps.size > BITMAP_LIMIT) {
+    const [k, old] = bitmaps.entries().next().value as [string, ImageBitmap];
+    old.close();
+    bitmaps.delete(k);
+  }
+}
+function anyBitmap(prefix: string): ImageBitmap | null {
+  let found: ImageBitmap | null = null;
+  for (const [k, bm] of bitmaps) if (k.startsWith(prefix)) found = bm;
+  return found;
+}
+let lastScroll = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener('scroll', () => (lastScroll = performance.now()), { capture: true, passive: true });
+}
+/** Resolves once scrolling has paused for a moment (false if cancelled meanwhile). */
+async function scrollPause(cancelled: () => boolean, quiet = 120): Promise<boolean> {
+  while (!cancelled()) {
+    const wait = quiet - (performance.now() - lastScroll);
+    if (wait <= 0) return true;
+    await new Promise((r) => window.setTimeout(r, Math.min(wait, 80)));
+  }
+  return false;
+}
+const idle = (fn: () => void) =>
+  typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 700 }) : window.setTimeout(fn, 60);
+
 function PdfPageView({
   doc,
   pageNo,
@@ -59,6 +100,7 @@ function PdfPageView({
   dims,
   blocks,
   hoverId,
+  thumb,
 }: {
   doc: PDFDocumentProxy;
   pageNo: number;
@@ -66,49 +108,75 @@ function PdfPageView({
   dims: PageDims;
   blocks: Block[];
   hoverId: string | null;
+  thumb: string | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const flashId = useViewStore((s) => s.flashBlockId);
-  const [rendering, setRendering] = useState(true);
+  const [drawn, setDrawn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    const isCancelled = () => cancelled;
     let task: RenderTask | null = null;
     let page: PDFPageProxy | null = null;
-    setRendering(true);
+    const dpr = window.devicePixelRatio || 1;
+    const pageKey = `${doc.fingerprints?.[0] ?? ''}:${pageNo}:`;
+    const key = `${pageKey}${zoom}:${dpr}`;
+
+    const textLayer = (viewport: ReturnType<PDFPageProxy['getViewport']>) =>
+      idle(() => {
+        if (cancelled || !page || !textLayerRef.current) return;
+        const tl = textLayerRef.current;
+        tl.replaceChildren();
+        const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport });
+        layer.render().catch(() => undefined);
+      });
 
     (async () => {
       try {
-        page = await doc.getPage(pageNo);
-        if (cancelled || !canvasRef.current || !textLayerRef.current) return;
-        const viewport = page.getViewport({ scale: zoom });
-        const dpr = window.devicePixelRatio || 1;
         const canvas = canvasRef.current;
-        canvas.width = Math.floor(viewport.width * dpr);
-        canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${viewport.width}px`;
-        canvas.style.height = `${viewport.height}px`;
-        const ctx = canvas.getContext('2d');
+        if (!canvas) return;
+        const w = Math.floor(dims.width * zoom * dpr);
+        const h = Math.floor(dims.height * zoom * dpr);
+        const cached = bitmaps.get(key);
+        // a picture right away: this page at this size, or at another zoom (scaled) meanwhile
+        const quick = cached ?? anyBitmap(pageKey);
+        if (quick) {
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d')?.drawImage(quick, 0, 0, w, h);
+          setDrawn(true);
+        } else setDrawn(false);
+        if (cached) keepBitmap(key, cached); // most recently used
+        page = await doc.getPage(pageNo);
+        if (cancelled || !canvasRef.current) return;
+        const viewport = page.getViewport({ scale: zoom });
+        if (cached) {
+          textLayer(viewport);
+          return;
+        }
+        if (!(await scrollPause(isCancelled))) return;
+        // draw off screen, then put it on the canvas in one go (no half-drawn page)
+        const off = document.createElement('canvas');
+        off.width = Math.floor(viewport.width * dpr);
+        off.height = Math.floor(viewport.height * dpr);
+        const ctx = off.getContext('2d');
         if (!ctx) return;
         const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
         task = page.render({ canvasContext: ctx, viewport, transform });
         await task.promise;
-        if (cancelled) return;
-
-        const tl = textLayerRef.current;
-        tl.replaceChildren();
-        const layer = new pdfjs.TextLayer({
-          textContentSource: page.streamTextContent(),
-          container: tl,
-          viewport,
-        });
-        await layer.render();
-        if (!cancelled) setRendering(false);
+        if (cancelled || !canvasRef.current) return;
+        const c = canvasRef.current;
+        c.width = off.width;
+        c.height = off.height;
+        c.getContext('2d')?.drawImage(off, 0, 0);
+        setDrawn(true);
+        createImageBitmap(off).then((bm) => keepBitmap(key, bm), () => undefined);
+        textLayer(viewport);
       } catch (e) {
         if (!cancelled && (e as Error)?.name !== 'RenderingCancelledException') {
           console.warn(`第 ${pageNo} 页渲染失败`, e);
-          setRendering(false);
         }
       }
     })();
@@ -121,7 +189,7 @@ function PdfPageView({
         /* already finished */
       }
     };
-  }, [doc, pageNo, zoom]);
+  }, [doc, pageNo, zoom, dims.width, dims.height]);
 
   return (
     <div
@@ -133,13 +201,14 @@ function PdfPageView({
         '--scale-factor': zoom,
       } as React.CSSProperties}
     >
-      <canvas ref={canvasRef} className="pdf-canvas" />
+      {!drawn && thumb && <img className="pdf-thumb-under" src={thumb} alt="" draggable={false} decoding="async" />}
+      <canvas ref={canvasRef} className="pdf-canvas" style={{ width: dims.width * zoom, height: dims.height * zoom }} />
       <HighlightLayer pageNo={pageNo} pane="src" zoom={zoom} />
       <div ref={textLayerRef} className="textLayer" aria-hidden="false" />
       {blocks.map((b) => (
         <BlockOverlay key={b.id} block={b} zoom={zoom} hovered={hoverId === b.id} flash={flashId !== null && flashId === String(b.id)} />
       ))}
-      {rendering && <div className="page-rendering">渲染中…</div>}
+      {!drawn && !thumb && <div className="page-rendering">渲染中…</div>}
     </div>
   );
 }
@@ -170,6 +239,14 @@ export function PdfPane({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0); // 重新加载
+  // pages can be added, moved or edited: the document's last change keys its thumbnails
+  const stamp = useDocStore((s) => (s.detail && String(s.detail.id) === docId ? s.detail.updated_at ?? '' : ''));
+  // which document the loaded PDF is: while switching, the old one is still shown for a moment
+  const [pdfFor, setPdfFor] = useState<string | null>(null);
+  const thumbUrl = (n: number) =>
+    docId && pdfFor === docId
+      ? `/api/documents/${encodeURIComponent(docId)}/pages/${n}/thumb.jpg?r=${encodeURIComponent(stamp)}`
+      : null;
 
   // ---- load PDF document bytes from backend ----
   useEffect(() => {
@@ -219,6 +296,7 @@ export function PdfPane({
         const doc = await task.promise;
         if (cancelled) return;
         setPdfDoc(doc);
+        setPdfFor(docId);
         setPageCount(doc.numPages);
         // pre-fetch first-page dims so layout has real sizes quickly
         const p1 = await doc.getPage(1);
@@ -272,19 +350,10 @@ export function PdfPane({
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        const nodes = el.querySelectorAll<HTMLElement>('.pdf-page');
-        const top = el.getBoundingClientRect().top;
-        let best = 1;
-        let bestDist = Infinity;
-        nodes.forEach((n) => {
-          const r = n.getBoundingClientRect();
-          const dist = Math.abs(r.top + r.height / 2 - (top + el.clientHeight / 2));
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = Number(n.dataset.pageNo ?? 1);
-          }
-        });
-        if (best !== useViewStore.getState().currentPage) setPage(best);
+        // the page at the middle of the pane (a binary search: measuring every page of a
+        // long document on every frame was a good part of what made it stutter)
+        const best = Number(pageAtFraction(el, 0.5) ?? 0);
+        if (best > 0 && best !== useViewStore.getState().currentPage) setPage(best);
       });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -366,6 +435,7 @@ export function PdfPane({
                   dims={d}
                   blocks={pageBlocks}
                   hoverId={hoverId}
+                  thumb={thumbUrl(n)}
                 />
               ) : (
                 <div
@@ -373,7 +443,12 @@ export function PdfPane({
                   data-page-no={n}
                   style={{ width: d.width * zoom, height: d.height * zoom }}
                 >
-                  <div className="page-placeholder-label">第 {n} 页</div>
+                  {/* far pages: their small picture, so a fast scroll never shows blank sheets */}
+                  {thumbUrl(n) ? (
+                    <img className="pdf-thumb-under" src={thumbUrl(n)!} alt="" loading="lazy" decoding="async" draggable={false} />
+                  ) : (
+                    <div className="page-placeholder-label">第 {n} 页</div>
+                  )}
                 </div>
               )}
             </div>

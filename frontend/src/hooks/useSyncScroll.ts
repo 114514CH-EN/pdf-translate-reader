@@ -18,44 +18,89 @@ export function scrollPageIntoView(
   return true;
 }
 
-/** Outermost [data-page-no] elements of a pane (PdfPane nests a page inside its slot). */
+/*
+ * Pages of a pane, kept per pane and recomputed only when its elements change: with a few
+ * hundred pages, querying and measuring every page on every scroll frame made long
+ * documents scroll worse the further one read.
+ */
+const pageCache = new WeakMap<HTMLElement, { list: HTMLElement[]; dirty: boolean; mo: MutationObserver }>();
+
+/** Outermost [data-page-no] elements of a pane (PdfPane nests a page inside its slot), in order. */
 function pageElements(container: HTMLElement): HTMLElement[] {
-  // use the innermost page box (slot padding/margins would skew the fraction)
-  return Array.from(container.querySelectorAll<HTMLElement>('[data-page-no]'))
-    .filter((el) => !el.parentElement?.closest('[data-page-no]'))
-    .map((el) => el.querySelector<HTMLElement>('[data-page-no]') ?? el);
+  let c = pageCache.get(container);
+  if (!c) {
+    const entry = { list: [] as HTMLElement[], dirty: true, mo: null as unknown as MutationObserver };
+    entry.mo = new MutationObserver(() => {
+      entry.dirty = true;
+    });
+    // pages come and go as children of the pane's column (or of the pane itself)
+    entry.mo.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-page-no'] });
+    pageCache.set(container, entry);
+    c = entry;
+  }
+  if (c.dirty) {
+    // use the innermost page box (slot padding/margins would skew the fraction)
+    c.list = Array.from(container.querySelectorAll<HTMLElement>('[data-page-no]'))
+      .filter((el) => !el.parentElement?.closest('[data-page-no]'))
+      .map((el) => el.querySelector<HTMLElement>('[data-page-no]') ?? el);
+    c.dirty = false;
+  }
+  return c.list;
+}
+
+/** Index of the first page whose bottom is below y (pages are stacked top to bottom). */
+function firstBelow(pages: HTMLElement[], y: number): number {
+  let lo = 0;
+  let hi = pages.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (pages[mid].getBoundingClientRect().bottom > y) {
+      ans = mid;
+      hi = mid - 1;
+    } else lo = mid + 1;
+  }
+  return ans;
 }
 
 /** Page under the viewport's top edge (+ fractional position inside that page). */
 export function pageAtTop(container: HTMLElement): { page: string; frac: number; above: number } | null {
   const top = container.getBoundingClientRect().top + 1;
-  for (const el of pageElements(container)) {
-    const r = el.getBoundingClientRect();
-    if (r.bottom > top) {
-      const frac = r.height > 0 ? Math.min(Math.max((top - r.top) / r.height, 0), 1) : 0;
-      // viewport top inside the gap above this page: keep that pixel offset too
-      return { page: el.dataset.pageNo ?? '', frac, above: Math.max(0, r.top - top) };
-    }
-  }
-  return null;
+  const pages = pageElements(container);
+  const i = firstBelow(pages, top);
+  if (i < 0) return null;
+  const el = pages[i];
+  const r = el.getBoundingClientRect();
+  const frac = r.height > 0 ? Math.min(Math.max((top - r.top) / r.height, 0), 1) : 0;
+  // viewport top inside the gap above this page: keep that pixel offset too
+  return { page: el.dataset.pageNo ?? '', frac, above: Math.max(0, r.top - top) };
 }
 
-/** Page whose box contains the point `frac` of the way down the viewport. */
-function pageAtFraction(container: HTMLElement, frac: number): string | null {
+/** Page whose box contains the point `frac` of the way down the viewport (else the nearest). */
+export function pageAtFraction(container: HTMLElement, frac: number): string | null {
   const c = container.getBoundingClientRect();
   const y = c.top + c.height * frac;
-  let best: HTMLElement | null = null;
-  let bestDist = Infinity;
-  for (const el of pageElements(container)) {
-    const r = el.getBoundingClientRect();
-    if (r.top <= y && r.bottom >= y) return el.dataset.pageNo ?? null;
-    const d = Math.min(Math.abs(r.top - y), Math.abs(r.bottom - y));
-    if (d < bestDist) {
-      bestDist = d;
-      best = el;
-    }
+  const pages = pageElements(container);
+  if (!pages.length) return null;
+  let i = firstBelow(pages, y);
+  if (i < 0) i = pages.length - 1;
+  const r = pages[i].getBoundingClientRect();
+  if (r.top > y && i > 0) {
+    // y is in the gap above page i: the nearer of the two pages around it
+    const prev = pages[i - 1].getBoundingClientRect();
+    if (y - prev.bottom < r.top - y) i -= 1;
   }
-  return best?.dataset.pageNo ?? null;
+  return pages[i].dataset.pageNo ?? null;
+}
+
+/** The page element of a pane with this number. */
+function pageByNo(container: HTMLElement, no: string): HTMLElement | null {
+  const pages = pageElements(container);
+  const n = Number(no);
+  // pages are numbered in order: look where it should be first
+  const guess = pages[n - 1];
+  if (guess?.dataset.pageNo === no) return guess;
+  return pages.find((el) => el.dataset.pageNo === no) ?? null;
 }
 
 /**
@@ -80,11 +125,17 @@ export function useSyncScroll(
     if (!enabled) return;
     let raf = 0;
 
-    const topAnchor = (container: HTMLElement): HTMLElement | null => {
+    const topAnchor = (container: HTMLElement, page: HTMLElement): HTMLElement | null => {
       const cRect = container.getBoundingClientRect();
       let best: HTMLElement | null = null;
       let bestDist = Infinity;
-      container.querySelectorAll<HTMLElement>('[data-block-id]').forEach((el) => {
+      // only the blocks of the page at the top and the next one, not every block of the pane
+      const next = page.closest('[data-page-no]')?.nextElementSibling;
+      const blocks = [
+        ...Array.from(page.querySelectorAll<HTMLElement>('[data-block-id]')),
+        ...(next ? Array.from(next.querySelectorAll<HTMLElement>('[data-block-id]')) : []),
+      ];
+      blocks.forEach((el) => {
         const r = el.getBoundingClientRect();
         if (r.bottom <= cRect.top + 2 || r.top >= cRect.bottom - 2) return;
         const dist = r.top - cRect.top;
@@ -101,10 +152,8 @@ export function useSyncScroll(
       if (Date.now() < lockUntil.current && lockedTarget.current === src) return;
       const pos = pageAtTop(src);
       if (!pos) return;
-      const pick = (root: HTMLElement) =>
-        pageElements(root).find((el) => el.dataset.pageNo === pos.page) ?? null;
-      const dstPage = pick(dst);
-      const srcPage = pick(src);
+      const dstPage = pageByNo(dst, pos.page);
+      const srcPage = pageByNo(src, pos.page);
       if (!dstPage || !srcPage) return;
       const dRect = dst.getBoundingClientRect();
       const sr = srcPage.getBoundingClientRect();
@@ -114,7 +163,7 @@ export function useSyncScroll(
       let targetTop: number | null = null;
       if (!sameShape) {
         // flow view: align the topmost block both panes know about
-        const anchor = topAnchor(src);
+        const anchor = topAnchor(src, srcPage);
         const id = anchor?.dataset.blockId;
         const dAnchor = id ? dst.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`) : null;
         if (anchor && dAnchor) {
@@ -143,9 +192,10 @@ export function useSyncScroll(
       const dst = src === left ? right : left;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        sync(src, dst);
+        // read before writing: measuring after moving the other pane would lay the page out twice
         // either pane drives the current page (lazy loading/virtualisation follow it)
         const mid = pageAtFraction(src, 0.5);
+        sync(src, dst);
         if (mid) {
           const n = Number(mid);
           if (n > 0 && n !== useViewStore.getState().currentPage) useViewStore.getState().setPage(n);

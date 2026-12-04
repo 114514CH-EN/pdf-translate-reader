@@ -281,3 +281,19 @@ def test_paper_interpretation_and_section_modes(monkeypatch):
     finally:
         client.delete(f"/api/documents/{doc_id}")
         client.put("/api/settings", json={"assistant": {"clear_api_key": True}})
+
+
+def test_page_thumbnails():
+    """缩略图: a small JPEG per page, made once and kept; a page that does not exist is a 404."""
+    client = TestClient(app)
+    doc_id = client.post("/api/documents", files={"file": ("p.pdf", FIXTURE.read_bytes(), "application/pdf")}).json()["doc_id"]
+    try:
+        r = client.get(f"/api/documents/{doc_id}/pages/2/thumb.jpg")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+        assert len(r.content) < 40_000
+        pix = fitz.Pixmap(r.content)
+        assert pix.width == 180 and abs(pix.height - round(180 * 842 / 595)) <= 1
+        assert client.get(f"/api/documents/{doc_id}/pages/2/thumb.jpg").content == r.content
+        assert client.get(f"/api/documents/{doc_id}/pages/99/thumb.jpg").status_code == 404
+    finally:
+        client.delete(f"/api/documents/{doc_id}")

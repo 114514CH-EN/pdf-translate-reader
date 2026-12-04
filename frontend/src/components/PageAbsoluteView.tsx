@@ -1,6 +1,6 @@
 import { FormulaTex } from './FormulaTex';
 import { api } from '../api/client';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import ImageBlock from './ImageBlock';
 import EditFrame from './EditFrame';
 import { selKey, useEditStore } from '../stores/edit';
@@ -657,7 +657,13 @@ function BlockActions({ block, zoom, onHover }: { block: Block; zoom: number; on
   );
 }
 
-function AbsolutePage({
+const NO_FAILED: Set<string> = new Set();
+
+/*
+ * memo: a long document has hundreds of these and most are empty sheets far from the
+ * reader; they should not render again each time the page or the hovered block changes.
+ */
+const AbsolutePage = memo(function AbsolutePage({
   page,
   zoom,
   docId,
@@ -783,7 +789,7 @@ function AbsolutePage({
       {page.loading && !page.loaded && <div className="abs-page-loading">加载中…</div>}
     </div>
   );
-}
+});
 
 /**
  * 整页预览: each page is a pt-sized box with absolutely positioned translated
@@ -809,9 +815,22 @@ export function PageAbsoluteView({
   const pages = useTranslationStore((s) => s.pages);
   const loadPage = useTranslationStore((s) => s.loadPage);
   const failedBlockIds = useTranslationStore((s) => s.failedBlockIds);
-  const failedIds = new Set(failedBlockIds.map(String));
+  const failedIds = useMemo(() => new Set(failedBlockIds.map(String)), [failedBlockIds]);
   // unloaded pages take the size of a loaded one so both panes stay aligned
   const sample = Object.values(pages).find((p) => p.loaded);
+  const sampleW = sample?.width ?? 595;
+  const sampleH = sample?.height ?? 842;
+  // the same empty sheet object for an unloaded page each time (lets the pages skip rendering)
+  const blanks = useMemo(() => new Map<number, PageData>(), [sampleW, sampleH]);
+  const blank = (n: number): PageData => {
+    let b = blanks.get(n);
+    if (!b) {
+      b = { pageNo: n, width: sampleW, height: sampleH, blocks: [], loading: false, loaded: false };
+      blanks.set(n, b);
+    }
+    return b;
+  };
+  const onSave = useCallback((id: string, text: string) => void useEditStore.getState().setText(id, text, side), [side]);
 
   // the left pane swaps in when edit mode starts: begin at the page being read, not at page 1
   useEffect(() => {
@@ -852,14 +871,8 @@ export function PageAbsoluteView({
     <SideContext.Provider value={side}>
     <div className={`translation-pane abs-view ${side === 'src' ? 'is-source' : ''}`} ref={scrollRef}>
       {range.map((n) => {
-        const page = pages[n] ?? {
-          pageNo: n,
-          width: sample?.width ?? 595,
-          height: sample?.height ?? 842,
-          blocks: [],
-          loading: false,
-          loaded: false,
-        };
+        const page = pages[n] ?? blank(n);
+        const active = Math.abs(n - currentPage) <= 3;
         return (
           <AbsolutePage
             key={n}
@@ -867,11 +880,11 @@ export function PageAbsoluteView({
             zoom={zoom}
             docId={docId}
             editMode={editMode}
-            hoverId={hoverId}
-            failedIds={failedIds}
+            hoverId={active ? hoverId : null}
+            failedIds={active ? failedIds : NO_FAILED}
             onHover={setHover}
-            onSave={(id, text) => void useEditStore.getState().setText(id, text, side)}
-            active={Math.abs(n - currentPage) <= 3}
+            onSave={onSave}
+            active={active}
           />
         );
       })}

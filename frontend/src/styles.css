@@ -952,6 +952,22 @@ textarea {
   font-size: 14px;
 }
 
+/* the page's small picture, stretched, until the page itself is drawn */
+.pdf-thumb-under {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+}
+.pdf-page-placeholder:has(.pdf-thumb-under) {
+  border: none;
+  background: #fff;
+  box-shadow: var(--page-shadow, 0 1px 3px rgb(0 0 0 / 0.12));
+}
+
 /* ===== shared empty states ===== */
 .pane-empty {
   display: flex;
@@ -5990,4 +6006,193 @@ h4.art-h {
   line-height: 1.6;
   color: var(--text-dim);
   margin-top: -0.3em;
+}
+
+/* ---- 缩略图 (P): the column of page pictures left of the reading area ---- */
+.split {
+  position: relative;
+}
+.thumb-rail {
+  flex: none;
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: var(--bw) solid var(--border);
+}
+.thumb-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.thumb-count {
+  font-weight: 400;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.thumb-close {
+  margin-left: auto;
+}
+.thumb-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+}
+.thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+.thumb-img {
+  position: relative;
+  display: block;
+  width: 100%;
+  background: #fff;
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border-soft), 0 1px 3px rgb(0 0 0 / 0.08);
+  transition: box-shadow var(--motion-fast, 0.14s) ease;
+}
+.thumb-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.thumb:hover .thumb-img {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.thumb.current .thumb-img {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}
+.thumb:focus-visible {
+  outline: none;
+}
+.thumb:focus-visible .thumb-img {
+  box-shadow: 0 0 0 2.5px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+/* a corner fold: this page has highlights or notes */
+.thumb-mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 12px 12px 0;
+  border-color: transparent #f5b400 transparent transparent;
+}
+.thumb-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.thumb-tr {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-soft);
+}
+.thumb-tr.partial {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, transparent) 50%, var(--border-soft) 50%);
+}
+.thumb-tr.done {
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.thumb-tr.failed {
+  background: var(--danger, #c0392b);
+}
+.thumb-tr.empty {
+  background: transparent;
+}
+.thumb-no {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 2ch;
+  text-align: right;
+}
+.thumb.current .thumb-no {
+  color: var(--accent);
+  font-weight: 600;
+}
+.thumb-handle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  z-index: 5;
+  translate: 0 -50%;
+  width: 18px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: var(--bw) solid var(--border);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  background: var(--panel);
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity var(--motion-fast, 0.14s) ease, width var(--motion-fast, 0.14s) ease;
+}
+.thumb-handle:hover,
+.thumb-handle:focus-visible {
+  opacity: 1;
+  width: 22px;
+  color: var(--accent);
+}
+
+/* ---- 返回第 N 页 ---- */
+.jump-back {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--panel);
+  border: var(--bw) solid var(--border);
+  box-shadow: 0 6px 20px rgb(var(--shadow-rgb, 15 23 42) / 0.18);
+  overflow: hidden;
+}
+.jump-back button {
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+.jump-back-go {
+  gap: 6px;
+  padding: 7px 10px 7px 14px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.jump-back-x {
+  padding: 7px 10px 7px 6px;
+  color: var(--text-faint);
+}
+.jump-back button:hover {
+  background: var(--panel-2);
 }

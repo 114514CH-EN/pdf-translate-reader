@@ -194,7 +194,7 @@ export function AssistantTab({ docId }: { docId: string }) {
                     <span className="chat-sources">
                       参考
                       {m.sources.map((p) => (
-                        <button key={p} type="button" className="page-ref" onClick={() => requestPageNav(p)}>
+                        <button key={p} type="button" className="page-ref" onClick={() => useViewStore.getState().jumpPage(p)}>
                           p{p}
                         </button>
                       ))}
