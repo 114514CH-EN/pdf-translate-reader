@@ -39,7 +39,7 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - Ctrl+F searches the original and the translation at the same time; remembers where you stopped in each document
 - **Thumbnail rail** (the handle at the left edge, or P): a small picture of every page, marking the current page, pages not yet translated and pages with highlights or notes; click one to go there
 - **Jump back**: after jumping from a thumbnail, the page box, the outline, search, notes or an assistant page reference, "返回第 N 页" appears at the bottom left; click it (or Alt+←) to return, and again to go forward
-- Long documents stay smooth: scrolling and paging through hundreds of pages no longer stutters; far pages show their thumbnail first and are drawn sharp once you stop
+- Long documents stay smooth: scrolling and paging through hundreds of pages no longer stutters; pages stay sharp through a quick scroll, and a hard fling shows readable previews that turn sharp as soon as you stop
 - Focus reading (F) hides every bar and leaves just the two pages
 - 9 themes: default light / dark, e-ink (pages in greyscale or original colour), soft green, Swiss, glass, OLED, neo-brutalist, organic; in dark themes pages can be dimmed or inverted for night reading
 

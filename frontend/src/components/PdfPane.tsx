@@ -89,17 +89,53 @@ let lastScroll = 0;
 if (typeof window !== 'undefined') {
   window.addEventListener('scroll', () => (lastScroll = performance.now()), { capture: true, passive: true });
 }
-/** Resolves once scrolling has paused for a moment (false if cancelled meanwhile). */
-async function scrollPause(cancelled: () => boolean, quiet = 120): Promise<boolean> {
+const onScreen = (el: Element | null) => {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
+};
+/**
+ * Resolves once scrolling has paused for a moment (false if cancelled meanwhile). A page that
+ * is on screen does not wait for the scrolling to stop altogether: after a short while it is
+ * drawn anyway, so a long steady scroll does not show only previews.
+ */
+async function scrollPause(cancelled: () => boolean, el: () => Element | null, quiet = 120, patience = 220): Promise<boolean> {
+  const start = performance.now();
+  let prev: { t: number; top: number } | null = null;
   while (!cancelled()) {
-    const wait = quiet - (performance.now() - lastScroll);
+    const now = performance.now();
+    const wait = quiet - (now - lastScroll);
     if (wait <= 0) return true;
-    await new Promise((r) => window.setTimeout(r, Math.min(wait, 80)));
+    const node = el();
+    if (node && onScreen(node)) {
+      // flung past at speed (over ~12 px a millisecond), it would be gone before it was drawn
+      const top = node.getBoundingClientRect().top;
+      const speed = prev ? Math.abs(top - prev.top) / Math.max(now - prev.t, 1) : Infinity; // px per ms
+      prev = { t: now, top };
+      if (now - start >= patience && speed < 12) return true;
+    } else prev = null;
+    await new Promise((r) => window.setTimeout(r, Math.min(wait, 50)));
   }
   return false;
 }
 const idle = (fn: () => void) =>
   typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 700 }) : window.setTimeout(fn, 60);
+
+/**
+ * What a page shows before it is drawn sharp: the small thumbnail (usually cached already),
+ * covered by the larger preview once that has loaded.
+ */
+function PagePictures({ thumb, preview, lazy }: { thumb: string; preview: string | null; lazy?: boolean }) {
+  const loading = lazy ? 'lazy' : undefined;
+  return (
+    <>
+      <img className="pdf-thumb-under" src={thumb} alt="" loading={loading} decoding="async" draggable={false} />
+      {preview && (
+        <img className="pdf-thumb-under pdf-preview-under" src={preview} alt="" loading={loading} decoding="async" draggable={false} />
+      )}
+    </>
+  );
+}
 
 function PdfPageView({
   doc,
@@ -109,6 +145,7 @@ function PdfPageView({
   blocks,
   hoverId,
   thumb,
+  preview,
 }: {
   doc: PDFDocumentProxy;
   pageNo: number;
@@ -117,6 +154,7 @@ function PdfPageView({
   blocks: Block[];
   hoverId: string | null;
   thumb: string | null;
+  preview: string | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
@@ -172,7 +210,7 @@ function PdfPageView({
           textLayer(viewport);
           return;
         }
-        if (!(await scrollPause(isCancelled))) return;
+        if (!(await scrollPause(isCancelled, () => canvasRef.current))) return;
         // draw off screen, then put it on the canvas in one go (no half-drawn page)
         const off = document.createElement('canvas');
         off.width = Math.floor(viewport.width * dpr);
@@ -217,7 +255,7 @@ function PdfPageView({
         '--scale-factor': zoom,
       } as React.CSSProperties}
     >
-      {!drawn && thumb && <img className="pdf-thumb-under" src={thumb} alt="" draggable={false} decoding="async" />}
+      {!drawn && thumb && <PagePictures thumb={thumb} preview={preview} />}
       <canvas ref={canvasRef} className="pdf-canvas" style={{ width: dims.width * zoom, height: dims.height * zoom }} />
       <HighlightLayer pageNo={pageNo} pane="src" zoom={zoom} />
       <div ref={textLayerRef} className="textLayer" aria-hidden="false" />
@@ -263,6 +301,7 @@ export function PdfPane({
     docId && pdfFor === docId
       ? `/api/documents/${encodeURIComponent(docId)}/pages/${n}/thumb.jpg?r=${encodeURIComponent(stamp)}`
       : null;
+  const previewUrl = (n: number) => thumbUrl(n)?.replace('/thumb.jpg?', '/preview.jpg?') ?? null;
 
   // ---- load PDF document bytes from backend ----
   useEffect(() => {
@@ -452,6 +491,7 @@ export function PdfPane({
                   blocks={pageBlocks}
                   hoverId={hoverId}
                   thumb={thumbUrl(n)}
+                  preview={previewUrl(n)}
                 />
               ) : (
                 <div
@@ -461,7 +501,7 @@ export function PdfPane({
                 >
                   {/* far pages: their small picture, so a fast scroll never shows blank sheets */}
                   {thumbUrl(n) ? (
-                    <img className="pdf-thumb-under" src={thumbUrl(n)!} alt="" loading="lazy" decoding="async" draggable={false} />
+                    <PagePictures thumb={thumbUrl(n)!} preview={previewUrl(n)} lazy />
                   ) : (
                     <div className="page-placeholder-label">第 {n} 页</div>
                   )}

@@ -295,5 +295,11 @@ def test_page_thumbnails():
         assert pix.width == 180 and abs(pix.height - round(180 * 842 / 595)) <= 1
         assert client.get(f"/api/documents/{doc_id}/pages/2/thumb.jpg").content == r.content
         assert client.get(f"/api/documents/{doc_id}/pages/99/thumb.jpg").status_code == 404
+        # the larger preview shown while a page is scrolled past: its own file, not the thumbnail
+        pv = client.get(f"/api/documents/{doc_id}/pages/2/preview.jpg")
+        assert pv.status_code == 200 and pv.headers["content-type"] == "image/jpeg"
+        assert fitz.Pixmap(pv.content).width == 800
+        assert client.get(f"/api/documents/{doc_id}/pages/2/thumb.jpg").content == r.content
+        assert client.get(f"/api/documents/{doc_id}/pages/99/preview.jpg").status_code == 404
     finally:
         client.delete(f"/api/documents/{doc_id}")

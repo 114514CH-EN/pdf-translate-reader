@@ -190,18 +190,23 @@ def render_original(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
 THUMB_WIDTH = 180  # px: the 缩略图 panel, and what the original pane shows until a page is drawn
 
 
-def thumb_path(doc_dir: Path, page_no: int) -> Path:
-    return assets_dir(doc_dir) / f"thumb_{page_no:04d}_v{ASSET_VER}.jpg"
+PREVIEW_WIDTH = 800  # px: what a page shows while it is scrolled past too fast to draw it sharp
 
 
-def render_thumb(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
-    """A small picture of the page (a few kB: a long document's whole column of them is cheap)."""
-    out = thumb_path(doc_dir, page_no)
+def thumb_path(doc_dir: Path, page_no: int, width: int = THUMB_WIDTH) -> Path:
+    kind = "thumb" if width == THUMB_WIDTH else f"preview{width}"
+    return assets_dir(doc_dir) / f"{kind}_{page_no:04d}_v{ASSET_VER}.jpg"
+
+
+def render_thumb(doc_dir: Path, pdf_path: Path, page_no: int, width: int = THUMB_WIDTH) -> Path:
+    """A picture of the page, made once and kept: the small one for the 缩略图 panel (a few kB),
+    the larger preview for pages that are scrolled past (readable, though not as sharp)."""
+    out = thumb_path(doc_dir, page_no, width)
     if out.exists():
         return out
     with fitz.open(pdf_path) as pdf:
         page = pdf.load_page(page_no - 1)
-        scale = THUMB_WIDTH / max(page.rect.width, 1)
+        scale = width / max(page.rect.width, 1)
         pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False, annots=False)
         tmp = _tmp_for(out)
         tmp.write_bytes(pix.tobytes("jpg", jpg_quality=72))

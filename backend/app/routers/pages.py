@@ -158,6 +158,17 @@ def get_page_thumb(doc_id: int, page_no: int):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
+@router.get("/{page_no}/preview.jpg")
+def get_page_preview(doc_id: int, page_no: int):
+    """A larger picture of the page: shown while it is scrolled past, before it is drawn sharp."""
+    doc_dir, pdf_path = _doc_paths(doc_id)
+    try:
+        path = page_assets.render_thumb(doc_dir, pdf_path, page_no, page_assets.PREVIEW_WIDTH)
+    except (ValueError, IndexError) as e:
+        raise HTTPException(404, "页面不存在") from e
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
 @router.get("/{page_no}/figures/{idx}.png")
 def get_page_figure(doc_id: int, page_no: int, idx: int):
     doc_dir, pdf_path = _doc_paths(doc_id)
