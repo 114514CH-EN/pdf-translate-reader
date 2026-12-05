@@ -63,7 +63,8 @@ function BlockOverlay({
 const bitmaps = new Map<string, ImageBitmap>(); // LRU: oldest first
 const BITMAP_LIMIT = 8;
 function keepBitmap(key: string, bm: ImageBitmap) {
-  bitmaps.get(key)?.close();
+  const prev = bitmaps.get(key);
+  if (prev && prev !== bm) prev.close(); // never the one being kept: moving it to the front must not spoil it
   bitmaps.delete(key);
   bitmaps.set(key, bm);
   while (bitmaps.size > BITMAP_LIMIT) {
@@ -72,9 +73,16 @@ function keepBitmap(key: string, bm: ImageBitmap) {
     bitmaps.delete(k);
   }
 }
+/** a closed bitmap reports 0 × 0: drawing it throws */
+const usable = (bm: ImageBitmap | undefined | null): bm is ImageBitmap => !!bm && bm.width > 0 && bm.height > 0;
+function cachedBitmap(key: string): ImageBitmap | null {
+  const bm = bitmaps.get(key);
+  if (bm && !usable(bm)) bitmaps.delete(key);
+  return usable(bm) ? bm : null;
+}
 function anyBitmap(prefix: string): ImageBitmap | null {
   let found: ImageBitmap | null = null;
-  for (const [k, bm] of bitmaps) if (k.startsWith(prefix)) found = bm;
+  for (const [k, bm] of bitmaps) if (k.startsWith(prefix) && usable(bm)) found = bm;
   return found;
 }
 let lastScroll = 0;
@@ -139,15 +147,23 @@ function PdfPageView({
         if (!canvas) return;
         const w = Math.floor(dims.width * zoom * dpr);
         const h = Math.floor(dims.height * zoom * dpr);
-        const cached = bitmaps.get(key);
+        let cached = cachedBitmap(key);
         // a picture right away: this page at this size, or at another zoom (scaled) meanwhile
         const quick = cached ?? anyBitmap(pageKey);
+        let shown = false;
         if (quick) {
-          canvas.width = w;
-          canvas.height = h;
-          canvas.getContext('2d')?.drawImage(quick, 0, 0, w, h);
-          setDrawn(true);
-        } else setDrawn(false);
+          try {
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d')?.drawImage(quick, 0, 0, w, h);
+            shown = true;
+          } catch {
+            // the cached picture is unusable: forget it and draw the page afresh
+            for (const [k, bm] of bitmaps) if (bm === quick) bitmaps.delete(k);
+            cached = null;
+          }
+        }
+        setDrawn(shown);
         if (cached) keepBitmap(key, cached); // most recently used
         page = await doc.getPage(pageNo);
         if (cancelled || !canvasRef.current) return;
