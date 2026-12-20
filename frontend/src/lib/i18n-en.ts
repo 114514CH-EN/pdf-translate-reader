@@ -211,6 +211,16 @@ export const EN: Record<string, string> = {
   '估算按字数计算、输入按缓存未命中计价（实际命中缓存会更便宜），以服务商返回的用量为准，可在 设置 → 用量与费用 查看。':
     'The estimate goes by character count and prices input as not cached (cache hits make it cheaper). The provider’s own figures are what counts: see Settings → Usage & cost.',
   切换到中文界面: '切换到中文界面',
+  // left in Chinese until v1.18.4
+  '逐句对照：原文与译文按句排列；只看译文时变成单栏的连续阅读，适合论文': 'Sentence view: original and translation, sentence by sentence; with the translation alone it becomes one continuous column, good for papers',
+  '全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「强制重新翻译全文」': 'The whole document is translated already (translated, unedited blocks are skipped). To translate it again, use “Retranslate the whole document”.',
+  例如: 'For example', '、': ', ',
+  '、一个 PDF 链接，或论文标题。 有免费全文（arXiv、开放获取期刊）的论文可以一键导入；需要订阅的论文，请在出版社网站下载 PDF 后拖进来。':
+    ', a PDF link, or a paper title. Papers with free full text (arXiv, open-access journals) import in one click; for a subscription paper, download the PDF from the publisher and drag it in.',
+  叫出小页: 'Call Xiaoye',
+  '小页 · 阅读助手，点击展开对话，右键更多': 'Xiaoye, your reading assistant: click to chat, right-click for more',
+  '小页 · 在睡觉，点一下叫醒': 'Xiaoye is asleep: click to wake',
+  '小页 · 有一条新回答，点击查看': 'Xiaoye has a new answer: click to read',
   // thumbnails and jump back
   缩略图: 'Thumbnails', 收起缩略图: 'Hide thumbnails', 打开缩略图: 'Show thumbnails', '缩略图 开/关': 'Thumbnails on/off',
   部分翻译: 'Partly translated', 有翻译失败的段落: 'Some paragraphs failed', 没有文字: 'No text', 有高亮: 'highlights', 有笔记: 'notes',

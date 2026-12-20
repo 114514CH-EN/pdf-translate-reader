@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import hashlib
 import json
 import re
@@ -17,7 +18,28 @@ MAX_SENT_UNITS = 25  # blocks with more sentences are translated as a whole
 
 MAX_BATCH_CHARS = 4000
 MAX_BATCH_ITEMS = 12
-SEM = asyncio.Semaphore(3)
+
+
+class _Slots:
+    """At most `n` model calls at once across every running translation job.
+
+    Each job runs in its own thread with its own event loop, so an asyncio.Semaphore
+    shared between them breaks ("bound to a different event loop") or never wakes a
+    waiter from another loop: two documents translated at once failed or hung.
+    """
+
+    def __init__(self, n: int):
+        self._sem = threading.BoundedSemaphore(n)
+
+    async def __aenter__(self):
+        while not self._sem.acquire(blocking=False):
+            await asyncio.sleep(0.05)
+
+    async def __aexit__(self, *exc):
+        self._sem.release()
+
+
+SEM = _Slots(3)
 WAVE = 3
 
 
@@ -512,18 +534,29 @@ def _store_translation(
         )
 
 
+async def _run_guarded(job_id: int, doc_id: int, params: dict) -> None:
+    """A job that dies (the document deleted or re-read under it, the disk full…) must not
+    stay "running" for ever: the reader would show it translating with no end."""
+    try:
+        await run_translate_job(job_id, doc_id, params)
+    except Exception as e:  # noqa: BLE001 — recorded on the job instead of killing the thread silently
+        try:
+            _job_update(job_id, status="error", error=f"{type(e).__name__}: {e}"[:500])
+        except Exception:
+            pass
+
+
 def start_translate_job(doc_id: int, params: dict) -> int:
     blocks = select_blocks(doc_id, params.get("scope", "doc"), params.get("page_no"), params.get("block_ids"))
     job_id = create_job(doc_id, "translate", len(blocks), params)
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(run_translate_job(job_id, doc_id, params))
+        loop.create_task(_run_guarded(job_id, doc_id, params))
     except RuntimeError:
         # no running loop (sync context) — run in a fresh loop on a thread
-        import threading
 
         def _runner():
-            asyncio.run(run_translate_job(job_id, doc_id, params))
+            asyncio.run(_run_guarded(job_id, doc_id, params))
 
         threading.Thread(target=_runner, daemon=True).start()
     return job_id

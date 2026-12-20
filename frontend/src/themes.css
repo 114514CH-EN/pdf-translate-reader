@@ -13,11 +13,13 @@
    A sheet of pure white in a dark room is the glare people complain about, so the
    default takes the edge off; "night" turns the page itself dark; "paper" leaves it. */
 :root[data-scheme='dark']:not([data-page-tone='paper']):not([data-page-tone='night']) .pdf-page,
-:root[data-scheme='dark']:not([data-page-tone='paper']):not([data-page-tone='night']) .abs-view .abs-page {
+:root[data-scheme='dark']:not([data-page-tone='paper']):not([data-page-tone='night']) .abs-view .abs-page,
+:root[data-scheme='dark']:not([data-page-tone='paper']):not([data-page-tone='night']) .thumb-img {
   filter: brightness(0.86) contrast(0.97);
 }
 :root[data-scheme='dark'][data-page-tone='night'] .pdf-page,
-:root[data-scheme='dark'][data-page-tone='night'] .abs-view .abs-page {
+:root[data-scheme='dark'][data-page-tone='night'] .abs-view .abs-page,
+:root[data-scheme='dark'][data-page-tone='night'] .thumb-img {
   /* dark sheet, light ink; hue-rotate puts the colours of figures back where they were */
   filter: invert(0.9) hue-rotate(180deg) brightness(0.95) contrast(0.95);
 }
@@ -111,7 +113,8 @@
 
 /* pages: greyscale on the same paper (default) … */
 :root[data-theme='eink']:not([data-eink-pages='color']) .pdf-page,
-:root[data-theme='eink']:not([data-eink-pages='color']) .abs-view .abs-page {
+:root[data-theme='eink']:not([data-eink-pages='color']) .abs-view .abs-page,
+:root[data-theme='eink']:not([data-eink-pages='color']) .thumb-img {
   /* black-and-white first, then warmed and dimmed to the paper of the interface: white lands on
      about #f4f4eb, ink on a soft near-black. (A tint laid over the page would itself be turned
      grey by the filter, which is why the paper colour is made inside it.) */
@@ -613,7 +616,8 @@
   --focus: rgba(44, 122, 83, 0.5);
 }
 :root[data-theme='mint'] .pdf-page::after,
-:root[data-theme='mint'] .abs-view .abs-page::after {
+:root[data-theme='mint'] .abs-view .abs-page::after,
+:root[data-theme='mint'] .thumb-img::after {
   content: '';
   position: absolute;
   inset: 0;

@@ -114,7 +114,7 @@ export function Toolbar() {
       try {
         const est = await api.translateEstimate(activeId, 'doc', undefined, force);
         if (est.blocks === 0) {
-          toast('全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「重新翻译全文」', 'info');
+          toast('全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「强制重新翻译全文」', 'info');
           return;
         }
         setPendingEstimate({ est, body });

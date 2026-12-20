@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.05-2';
+const EXPECTED_BACKEND = '2026.12.20-1';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -316,6 +316,31 @@ export default function App() {
     timer = window.setTimeout(align, 60);
     return () => window.clearTimeout(timer);
   }, [showSrcEdited]);
+  // A document just opened: the original pane is new and starts at its top, but the translation
+  // pane is the same element as before and kept the last document's scroll position, and the
+  // panes only sync when one of them scrolls. Once both have their pages, bring the right one
+  // to where the left one is (a restored reading position then moves both as usual).
+  const pageCount = useViewStore((s) => s.pageCount);
+  useEffect(() => {
+    if (!activeId || pageCount === 0) return;
+    let waits = 0;
+    let syncs = 0;
+    let timer = 0;
+    const align = () => {
+      const left = leftRef.current;
+      const right = rightRef.current;
+      const ready = (el: HTMLElement | null) =>
+        !!el?.querySelector<HTMLElement>('[data-page-no]') && el.scrollHeight > el.clientHeight;
+      if (ready(left) && ready(right)) {
+        left!.dispatchEvent(new Event('scroll')); // the sync listener does the rest
+        if (++syncs < 3) timer = window.setTimeout(align, 400); // and again once the layout settles
+        return;
+      }
+      if (++waits < 40) timer = window.setTimeout(align, 100);
+    };
+    timer = window.setTimeout(align, 80);
+    return () => window.clearTimeout(timer);
+  }, [activeId, pageCount]);
   // 最近阅读位置
   useReadingPosition(leftRef);
 
