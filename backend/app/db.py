@@ -51,6 +51,14 @@ def init_db() -> None:
         if "last_page" not in cols:  # reading position (page + fraction scrolled into it)
             db.execute("ALTER TABLE documents ADD COLUMN last_page INTEGER")
             db.execute("ALTER TABLE documents ADD COLUMN last_frac REAL")
+        if "course_id" not in cols:
+            db.execute("ALTER TABLE documents ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL")
+            db.execute("ALTER TABLE documents ADD COLUMN week INTEGER")
+            db.execute("ALTER TABLE documents ADD COLUMN file_hash TEXT")
+        gcols = {r["name"] for r in db.execute("PRAGMA table_info(glossary)").fetchall()}
+        if "course_id" not in gcols:
+            db.execute("ALTER TABLE glossary ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_documents_course ON documents(course_id, week)")
         ccols = {r["name"] for r in db.execute("PRAGMA table_info(chat_messages)").fetchall()}
         if "meta_json" not in ccols:  # sources / mode of assistant answers
             db.execute("ALTER TABLE chat_messages ADD COLUMN meta_json TEXT")

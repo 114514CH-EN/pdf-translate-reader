@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from ..db import get_db, rows_to_dicts
+from ..services.glossary_scope import FOR_DOC, RANK, scope_of
 from ..services.settings_store import bump_glossary_rev
 
 router = APIRouter(prefix="/api/glossary", tags=["glossary"])
@@ -20,12 +21,29 @@ def list_glossary(doc_id: int | None = None):
             rows = db.execute("SELECT * FROM glossary ORDER BY doc_id, id").fetchall()
         else:
             rows = db.execute(
-                "SELECT * FROM glossary WHERE doc_id=? OR doc_id IS NULL ORDER BY (doc_id IS NULL), id", (doc_id,)
+                f"SELECT * FROM glossary WHERE {FOR_DOC} ORDER BY {RANK}, id", (doc_id, doc_id)
             ).fetchall()
     out = rows_to_dicts(rows)
     for r in out:
-        r["scope"] = "global" if r["doc_id"] is None else "doc"
+        r["scope"] = scope_of(r)
     return out
+
+
+def _place(db, scope: str | None, doc_id) -> dict:
+    """The columns that put a term into a scope: this document, its course, or everything."""
+    if scope == "global":
+        return {"doc_id": None, "course_id": None}
+    if doc_id is None:
+        raise HTTPException(400, "需要 doc_id")
+    if scope == "doc":
+        return {"doc_id": int(doc_id), "course_id": None}
+    row = db.execute("SELECT course_id FROM documents WHERE id=?", (int(doc_id),)).fetchone()
+    if row is None or row["course_id"] is None:
+        raise HTTPException(400, "这份文档还没有归到课程里")
+    return {"doc_id": None, "course_id": row["course_id"]}
+
+
+SCOPES = ("doc", "course", "global")
 
 
 @router.post("")
@@ -35,10 +53,11 @@ def create_term(payload: dict):
         raise HTTPException(400, "src_term 必填")
     with get_db() as db:
         cur = db.execute(
-            "INSERT INTO glossary (doc_id, src_term, tgt_term, note, origin, status, frequency)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO glossary (doc_id, course_id, src_term, tgt_term, note, origin, status, frequency)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                payload.get("doc_id"),
+                *(_place(db, payload["scope"], payload.get("doc_id")).values() if payload.get("scope") in SCOPES
+                  else (payload.get("doc_id"), payload.get("course_id") if payload.get("doc_id") is None else None)),
                 src,
                 (payload.get("tgt_term") or "").strip(),
                 (payload.get("note") or "").strip(),
@@ -75,12 +94,8 @@ def batch_terms(payload: dict):
                 if payload["status"] not in STATUSES:
                     raise HTTPException(400, "未知状态")
                 fields["status"] = payload["status"]
-            if payload.get("scope") == "global":
-                fields["doc_id"] = None
-            elif payload.get("scope") == "doc":
-                if payload.get("doc_id") is None:
-                    raise HTTPException(400, "设为仅本文档需要 doc_id")
-                fields["doc_id"] = int(payload["doc_id"])
+            if payload.get("scope") in SCOPES:
+                fields.update(_place(db, payload["scope"], payload.get("doc_id")))
             if not fields:
                 raise HTTPException(400, "无更新字段")
             cols = ", ".join(f"{k}=?" for k in fields)
@@ -95,11 +110,10 @@ def update_term(term_id: int, payload: dict):
     for key in ("src_term", "tgt_term", "note", "status", "frequency", "origin"):
         if key in payload:
             fields[key] = payload[key]
-    # scope: "global" → shared by every document (doc_id NULL); "doc" needs doc_id
-    if payload.get("scope") == "global":
-        fields["doc_id"] = None
-    elif payload.get("scope") == "doc" and payload.get("doc_id") is not None:
-        fields["doc_id"] = int(payload["doc_id"])
+    # scope: "global" → every document; "course" → the course of doc_id; "doc" → doc_id alone
+    if payload.get("scope") in SCOPES:
+        with get_db() as db:
+            fields.update(_place(db, payload["scope"], payload.get("doc_id")))
     if not fields:
         raise HTTPException(400, "无更新字段")
     cols = ", ".join(f"{k}=?" for k in fields)
@@ -150,7 +164,7 @@ def export_csv(doc_id: int | None = None):
         if doc_id is None:
             rows = db.execute("SELECT * FROM glossary ORDER BY id").fetchall()
         else:
-            rows = db.execute("SELECT * FROM glossary WHERE doc_id=? OR doc_id IS NULL ORDER BY id", (doc_id,)).fetchall()
+            rows = db.execute(f"SELECT * FROM glossary WHERE {FOR_DOC} ORDER BY id", (doc_id, doc_id)).fetchall()
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["src", "tgt", "note", "status", "origin"])

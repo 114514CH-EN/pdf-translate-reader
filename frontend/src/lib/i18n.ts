@@ -68,7 +68,7 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^已选 (\d+) 个$/, (m) => `${m[1]} selected`],
   [/^确认删除 (\d+) 个$/, (m) => `Delete ${m[1]} for good`],
   [/^选中 (.+)$/, (m) => `Select ${m[1]}`],
-  [/^(已采用|已改为待定|已拒绝|已设为全局|已改为仅本文档|已删除) (\d+) 个术语$/, (m) => `${({ 已采用: 'Approved', 已改为待定: 'Set to pending', 已拒绝: 'Rejected', 已设为全局: 'Made global', 已改为仅本文档: 'Limited to this document', 已删除: 'Deleted' } as Record<string, string>)[m[1]]} ${m[2]} terms`],
+  [/^(已采用|已改为待定|已拒绝|已设为全局|已改为仅本文档|已设为课程共用|已删除) (\d+) 个术语$/, (m) => `${({ 已设为课程共用: 'Shared with the course:', 已采用: 'Approved', 已改为待定: 'Set to pending', 已拒绝: 'Rejected', 已设为全局: 'Made global', 已改为仅本文档: 'Limited to this document', 已删除: 'Deleted' } as Record<string, string>)[m[1]]} ${m[2]} terms`],
   [/^批量操作失败：(.*)$/, (m) => `Could not change the terms: ${m[1]}`],
   [/^(\d+) \/ (\d+) 个术语，已采用 (\d+)$/, (m) => `${m[1]} of ${m[2]} terms, ${m[3]} approved`],
   [/^(整页预览|逐句对照|电子书|连续阅读)，第 (\d+) 页$/, (m) => `${VIEW[m[1]]}, page ${m[2]}`],
@@ -110,6 +110,33 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^打开 (.+)$/, (m) => `Open ${m[1]}`],
   [/^关闭 (.+)$/, (m) => `Close ${m[1]}`],
   [/^删除 (.+)$/, (m) => `Delete ${m[1]}`],
+  // courses
+  [/^第 (\d+) 周$/, (m) => `Week ${m[1]}`],
+  [/^第 (\d+) 周：(\d+) 份$/, (m) => `Week ${m[1]}: ${m[2]}`],
+  [/^没认出周数：(\d+) 份$/, (m) => `No week found: ${m[1]}`],
+  [/^找到 (\d+) 份 PDF、Word 和 PPT$/, (m) => `${m[1]} PDF, Word and PowerPoint files`],
+  [/^导入 (\d+) 份$/, (m) => `Import ${m[1]}`],
+  [/^导入「(.+)」$/, (m) => `Import “${m[1]}”`],
+  [/^会放进已有的「(.+)」$/, (m) => `They go into “${m[1]}”`],
+  [/^正在导入 (\d+) \/ (\d+)$/, (m) => `Importing ${m[1]} of ${m[2]}`],
+  [/^新导入 (\d+) 份$/, (m) => `${m[1]} imported`],
+  [/^已经有的 (\d+) 份$/, (m) => `${m[1]} already here`],
+  [/^没成功 (\d+) 份$/, (m) => `${m[1]} failed`],
+  [/^已选 (\d+) 份$/, (m) => `${m[1]} selected`],
+  [/^(\d+) 份文档$/, (m) => `${m[1]} documents`],
+  [/^(\d+) 处$/, (m) => `${m[1]} places`],
+  [/^第 ([\d、]+) 页( 等)?$/, (m) => `p. ${m[1].replace(/、/g, ', ')}${m[2] ? ' …' : ''}`],
+  [/^这份文档里还有 (\d+) 处$/, (m) => `${m[1]} more in this document`],
+  [/^没有哪份文档里有「(.+)」$/, (m) => `No document contains “${m[1]}”`],
+  [/^在内容里找「(.+)」$/, (m) => `Find “${m[1]}” inside the documents`],
+  [/^正在讲义里找：(.+)$/, (m) => `Looking for: ${m[1].replace(/、/g, ', ')}`],
+  [/^导出笔记：(.+)$/, (m) => `Export notes: ${m[1]}`],
+  [/^(\d\d-\d\d) 至 (\d\d-\d\d)$/, (m) => `${m[1]} to ${m[2]}`],
+  [/^确认删除，(\d+) 个共用术语会变成全局$/, (m) => `Delete; its ${m[1]} shared terms become global`],
+  [/^已经有一门叫「(.+)」的课程了$/, (m) => `There already is a course called “${m[1]}”`],
+  [/^「(.+)」的每一份讲义都会使用$/, (m) => `Used by every handout of “${m[1]}”`],
+  [/^(搜索失败|没有放好)：(.+)$/, (m) => `${m[1] === '搜索失败' ? 'The search failed' : 'That did not work'}: ${en(m[2]) ?? m[2]}`],
+  [/^已用 (.+) 转成 PDF$/, (m) => `Converted to PDF with ${m[1]}`],
   // review
   [/^今天有 (\d+) 张卡片$/, (m) => `${m[1]} ${m[1] === '1' ? 'card' : 'cards'} for today`],
   [/^大约 (\d+) 分钟(?:，已经做了 (\d+) 张)?$/, (m) => `About ${m[1]} min${m[2] ? `; ${m[2]} done already` : ''}`],
@@ -159,13 +186,18 @@ export function en(text: string): string | null {
     if (m && EN[m[1]] !== undefined) out = `${EN[m[1]]} (${EN[m[2]] ?? m[2]})`;
     // "译文这一侧：…" style prefixes are left alone
   }
+  if (out === undefined && core.includes('，')) {
+    // "第 2 周，3 处，第 2 页": known when every part is
+    const parts = core.split('，').map((x) => (CJK.test(x) ? en(x) : x));
+    if (parts.every((x) => x !== null)) out = parts.join(', ');
+  }
   if (out === undefined) return null;
   return text.replace(core, out);
 }
 
 /** What is being read, typed or named by the reader: never translated. */
 const KEEP =
-  '.rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
+  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
   '.term-input, .home-card-title, .home-now-title, .home-peek-title, .doc-tab-title, .lib-title, .katex, .formula-preview, code, pre, script, style, .pet-bubble';
 const ATTRS = ['title', 'placeholder', 'aria-label'];
 

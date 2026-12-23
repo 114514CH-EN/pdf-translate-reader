@@ -8,7 +8,8 @@ import re
 from fastapi import APIRouter, HTTPException
 
 from ..db import get_db
-from ..services import usage
+from ..services import textsearch, usage
+from ..services.glossary_scope import FOR_DOC
 from ..services.settings_store import load_settings
 
 router = APIRouter(tags=["reading"])
@@ -35,14 +36,6 @@ def save_position(doc_id: int, payload: dict):
 
 
 # ---------------------------------------------------------------- search
-def _snippet(text: str, start: int, end: int, width: int = 48) -> dict:
-    a = max(0, start - width)
-    b = min(len(text), end + width)
-    pre = ("…" if a > 0 else "") + text[a:start]
-    post = text[end:b] + ("…" if b < len(text) else "")
-    return {"pre": pre, "match": text[start:end], "post": post}
-
-
 @router.get("/api/documents/{doc_id}/search")
 def search(doc_id: int, q: str, limit: int = 300):
     """Case-insensitive search over the source text and the translation of every block."""
@@ -61,22 +54,10 @@ def search(doc_id: int, q: str, limit: int = 300):
     pat = re.compile(re.escape(q), re.I)
     results, total = [], 0
     for r in rows:
-        try:
-            y = json.loads(r["bbox_json"] or "[0,0,0,0]")[1] / max(r["page_h"] or 842, 1)
-        except (ValueError, IndexError, TypeError):
-            y = 0.0
-        for field, raw in (("src", r["text"]), ("tgt", r["translation"])):
-            if not raw:
-                continue
-            if r["type"] == "table":  # markdown grid → readable cells
-                raw = "\n".join(ln for ln in raw.splitlines() if not re.fullmatch(r"\s*\|?[\s:|-]+\|?\s*", ln))
-                raw = re.sub(r"(\s*\|\s*)+", " · ", raw).strip(" ·")
-            text = re.sub(r"\{\{m\d+\}\}", "▢", re.sub(r"\s+", " ", raw))  # formulas show as a box
-            for m in pat.finditer(text):
-                total += 1
-                if len(results) < limit:
-                    results.append({"block_id": r["id"], "page_no": r["page_no"], "field": field,
-                                    "type": r["type"], "y": round(y, 4), **_snippet(text, m.start(), m.end())})
+        for h in textsearch.hits(r, pat):
+            total += 1
+            if len(results) < limit:
+                results.append(h)
     return {"q": q, "total": total, "results": results}
 
 
@@ -130,7 +111,7 @@ def translate_estimate(doc_id: int, scope: str = "doc", page_no: int | None = No
             " ORDER BY id DESC LIMIT 5"
         ).fetchall()
         glossary_n = db.execute(
-            "SELECT COUNT(*) FROM glossary WHERE (doc_id=? OR doc_id IS NULL) AND status='approved'", (doc_id,)
+            f"SELECT COUNT(*) FROM glossary WHERE {FOR_DOC} AND status='approved'", (doc_id, doc_id)
         ).fetchone()[0]
     lang = doc["target_lang"] or cfg.get("target_lang") or "zh"
     _blocks, todo, done = plan_blocks(doc_id, scope, {"page_no": page_no, "force": force}, lang,

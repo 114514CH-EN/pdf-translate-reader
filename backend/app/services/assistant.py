@@ -8,6 +8,7 @@ from collections import Counter
 from typing import AsyncIterator
 
 from ..db import get_db
+from .glossary_scope import FOR_DOC, RANK
 from .llm_client import chat_completion, chat_completion_stream, has_credentials
 from .settings_store import load_settings
 
@@ -474,9 +475,9 @@ async def lookup(doc_id: int, text: str, page_no: int | None, mode: str = "auto"
         if row:
             context = re.sub(r"\s+", " ", row["text"])[:900]
         glossary = db.execute(
-            "SELECT src_term, tgt_term FROM glossary WHERE (doc_id=? OR doc_id IS NULL) AND status='approved'"
-            " AND instr(lower(?), lower(src_term)) > 0 LIMIT 10",
-            (doc_id, text),
+            f"SELECT src_term, tgt_term FROM glossary WHERE {FOR_DOC} AND status='approved'"
+            f" AND instr(lower(?), lower(src_term)) > 0 ORDER BY {RANK} LIMIT 10",
+            (doc_id, doc_id, text),
         ).fetchall()
     is_word = mode == "define" or (mode == "auto" and len(text.split()) <= 3 and len(text) <= 40)
     gl = "; ".join(f"{g['src_term']} → {g['tgt_term']}" for g in glossary)

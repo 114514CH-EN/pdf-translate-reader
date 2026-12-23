@@ -13,7 +13,10 @@ CREATE TABLE IF NOT EXISTS documents (
     status TEXT NOT NULL DEFAULT 'new',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-    last_opened_at TEXT
+    last_opened_at TEXT,
+    course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+    week INTEGER,
+    file_hash TEXT                      -- of the file as it was given (the same handout twice)
 );
 
 CREATE TABLE IF NOT EXISTS pages (
@@ -80,6 +83,7 @@ CREATE TABLE IF NOT EXISTS glossary (
     origin TEXT NOT NULL DEFAULT 'manual',
     status TEXT NOT NULL DEFAULT 'approved',
     frequency INTEGER NOT NULL DEFAULT 0,
+    course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL, -- doc_id NULL: shared by a course
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -147,6 +151,24 @@ CREATE TABLE IF NOT EXISTS highlights (
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 课程: the handouts of one course together (documents.course_id, documents.week)
+CREATE TABLE IF NOT EXISTS courses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    start_on TEXT,                      -- Monday of week 1, when known
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- questions asked about a course (or, course_id NULL, about the whole library)
+CREATE TABLE IF NOT EXISTS course_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    meta_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- 复习: what is asked again before it would be forgotten (services/review.py)

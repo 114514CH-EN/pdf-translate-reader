@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useDocStore } from '../stores/doc';
+import { useLibraryStore } from '../stores/library';
 import { useViewStore } from '../stores/view';
 import type { SearchHit } from '../types';
 import { Icon } from './Icon';
@@ -15,6 +16,7 @@ export function SearchBar() {
   const setOpen = useViewStore((s) => s.setSearchOpen);
   const flashBlock = useViewStore((s) => s.flashBlock);
   const docId = useDocStore((s) => s.activeId);
+  const others = useDocStore((s) => s.documents.length > 1);
   const [q, setQ] = useState('');
   const [scope, setScope] = useState<'all' | 'src' | 'tgt'>('all');
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -141,6 +143,11 @@ export function SearchBar() {
             </button>
           ))}
         </div>
+        {others && (
+          <button type="button" className="btn btn-ghost btn-sm search-wider" title="在这门课的其他讲义（或全部文档）里找同一个词" onClick={() => useLibraryStore.getState().openLibrary('search', q.trim())}>
+            找其他文档
+          </button>
+        )}
         <button type="button" className="icon-btn" title="上一个（Shift+Enter）" aria-label="上一个" disabled={!shown.length} onClick={() => go(idx - 1)}>
           <Icon name="up" size={15} />
         </button>

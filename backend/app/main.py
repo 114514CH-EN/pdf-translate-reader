@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from . import cloud
 from .config import APP_VERSION, BASE_DIR, FRONTEND_DIST
 from .db import init_db
-from .routers import assistant, documents, export, glossary, notes, pages, papers, pet, reading, review, settings, translate, update
+from .routers import assistant, courses, documents, export, glossary, notes, pages, papers, pet, reading, review, settings, translate, update
 
 app = FastAPI(title="PDF Translate Reader", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
@@ -93,6 +93,7 @@ app.include_router(assistant.router)
 app.include_router(export.router)
 app.include_router(reading.router)
 app.include_router(review.router)
+app.include_router(courses.router)
 app.include_router(pet.router)
 app.include_router(update.router)
 

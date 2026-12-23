@@ -52,6 +52,7 @@ import type { SoftBody } from './soft';
 import { useAloud, type AloudEnd } from './useAloud';
 import { usePerch } from './usePerch';
 import { LANGUAGE } from './voice';
+import { useLibraryStore } from '../stores/library';
 import { REVIEW_EVENT, studyDay, useReviewStore, type ReviewNews } from '../stores/review';
 import {
   PAGE_URL,
@@ -190,6 +191,7 @@ function offerFor(pageNo: number, blocks: Block[]): TipOffer | null {
 
 export function PetAssistant() {
   const docId = useDocStore((s) => s.activeId);
+  const manyDocs = useDocStore((s) => s.documents.length > 1);
   const docTitle = useDocStore((s) => s.documents.find((d) => String(d.id) === String(s.activeId))?.title);
 
   const summaryMd = useChatStore((s) => s.summaryMd);
@@ -1921,6 +1923,30 @@ export function PetAssistant() {
     [docId, floorX, leapDown, perch, speak, standBy, wake],
   );
   useEffect(() => () => window.clearTimeout(guideTimer.current), []);
+  // a place found in another handout (components/library): it goes there first and waits beside it
+  const onShow = useRef<(at: { block: string; pane: 'src' | 'tgt' }) => void>(() => undefined);
+  onShow.current = ({ block, pane }) => {
+    if (presenceRef.current !== 'normal' || dragRef.current || openRef.current) return;
+    wake();
+    setTip(null);
+    window.clearTimeout(guideTimer.current);
+    guideTimer.current = window.setTimeout(() => {
+      const { panes } = useViewStore.getState();
+      if (!standBy(block, panes === 'both' ? pane : panes, 'show')) return;
+      setGuiding(true);
+      onDuty.current = true;
+      speak(pick(['在这儿！', '找到啦，就是这段', '看这里']), 3200);
+      guideTimer.current = window.setTimeout(() => {
+        setGuiding(false);
+        if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x));
+      }, 6000);
+    }, 350);
+  };
+  useEffect(() => {
+    const on = (e: Event) => onShow.current((e as CustomEvent<{ block: string; pane: 'src' | 'tgt' }>).detail);
+    window.addEventListener('pdftr:show-block', on);
+    return () => window.removeEventListener('pdftr:show-block', on);
+  }, []);
 
   // ---- reading aloud (pet/useAloud.ts) ----
   const [voiceSetup, setVoiceSetup] = useState(false);
@@ -2951,6 +2977,11 @@ export function PetAssistant() {
               >
                 做公式卡
               </button>
+              {manyDocs && (
+                <button type="button" className="pet-chip-btn" title="在这门课（或全部文档）里找答案，写明在哪份讲义的第几页" onClick={() => useLibraryStore.getState().openLibrary('ask', '')}>
+                  问整门课
+                </button>
+              )}
               <button type="button" className="pet-chip-btn" disabled={loading || !docId} onClick={() => void refreshSummary()}>
                 重读总结
               </button>

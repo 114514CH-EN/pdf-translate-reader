@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.23-6';
+const EXPECTED_BACKEND = '2026.12.23-7';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -31,6 +31,8 @@ import { pagedKind, useViewStore } from './stores/view';
 import { useTranslationStore } from './stores/translation';
 import { useSettingsStore } from './stores/settings';
 import { useReviewStore } from './stores/review';
+import { goTo, useLibraryStore } from './stores/library';
+import { FolderDialog, ImportCard } from './components/library/Dialogs';
 import { TOOLBAR_EVENT, actionFor, comboFromEvent, resolveShortcuts } from './lib/shortcuts';
 import { applyEinkPages, applyPageTone, applyTheme, nextTheme, type PageTone, type ThemeMode } from './lib/theme';
 import { isPetMode } from './pet/mode';
@@ -40,6 +42,7 @@ import { isPetMode } from './pet/mode';
 const PdfPane = lazy(() => import('./components/PdfPane').then((m) => ({ default: m.PdfPane })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const ReviewWindow = lazy(() => import('./components/review/ReviewWindow').then((m) => ({ default: m.ReviewWindow })));
+const LibraryWindow = lazy(() => import('./components/library/LibraryWindow').then((m) => ({ default: m.LibraryWindow })));
 const PetAssistant = lazy(() =>
   // it wakes up with its memory (pet/keep.ts), not a moment before it
   Promise.all([import('./pet/PetAssistant'), import('./pet/keep').then((m) => m.recall())]).then(([m]) => ({ default: m.PetAssistant })),
@@ -79,6 +82,7 @@ export default function App() {
   const focusMode = useViewStore((s) => s.focusMode);
   const loadDocuments = useDocStore((s) => s.loadDocuments);
   const reviewing = useReviewStore((s) => s.view !== null);
+  const libraryOpen = useLibraryStore((s) => s.open);
   const openDocument = useDocStore((s) => s.openDocument);
 
   const mode = useViewStore((s) => s.mode);
@@ -133,6 +137,7 @@ export default function App() {
   // initial load
   useEffect(() => {
     void loadDocuments();
+    void useLibraryStore.getState().loadCourses();
     // how many cards are waiting (the count on 复习): after the page itself, it is in no hurry
     const t = window.setTimeout(() => void useReviewStore.getState().refresh(), 1500);
     return () => window.clearTimeout(t);
@@ -156,6 +161,17 @@ export default function App() {
   useEffect(() => {
     if (bootRef.current || documents.length === 0) return;
     bootRef.current = true;
+    // a link from exported notes: /?doc=12&page=3
+    const link = new URLSearchParams(window.location.search);
+    const wanted = link.get('doc');
+    if (wanted) {
+      window.history.replaceState(null, '', window.location.pathname);
+      if (documents.some((d) => String(d.id) === wanted)) {
+        void goTo(wanted, Math.max(1, Number(link.get('page')) || 1));
+        return;
+      }
+      useViewStore.getState().toast('这个链接指向的文档已经不在文档库里了', 'error');
+    }
     if (activeId || openIds.length === 0) return;
     const last = documents.find((d) => openIds.includes(String(d.id)));
     useDocStore.getState().setActive(last ? String(last.id) : openIds[0]);
@@ -240,6 +256,12 @@ export default function App() {
         e.preventDefault();
         useViewStore.getState().setSearchOpen(true);
         window.dispatchEvent(new Event('pdftr:focus-search'));
+        return;
+      }
+      if (actionFor(combo, map) === 'library' && useDocStore.getState().documents.length > 0) {
+        e.preventDefault();
+        const chosen = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() ?? '';
+        useLibraryStore.getState().openLibrary(undefined, chosen && chosen.length <= 80 ? chosen : undefined);
         return;
       }
       {
@@ -484,7 +506,7 @@ export default function App() {
         <footer className="statusbar">
           <span>
             {!activeId || homeOpen
-              ? '把 PDF 拖进窗口就能添加'
+              ? '把 PDF、PPT 或一门课的文件夹拖进窗口就能添加'
               : editMode
                 ? '编辑模式：点击原文或译文即可修改，Ctrl+Z 撤销'
                 : paged
@@ -501,6 +523,13 @@ export default function App() {
         <Suspense fallback={null}>
           <SettingsModal />
         </Suspense>
+        {libraryOpen && (
+          <Suspense fallback={null}>
+            <LibraryWindow />
+          </Suspense>
+        )}
+        <FolderDialog />
+        <ImportCard />
         {reviewing && (
           <Suspense fallback={null}>
             <ReviewWindow />

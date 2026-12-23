@@ -18,6 +18,8 @@ interface Run {
   lead: Side;
   /** opening a document: wait for its pages however long they take */
   opening: boolean;
+  /** opened at a place somebody asked for, not where it was left */
+  asked: boolean;
   /** the panes had their pages at least once */
   ready: boolean;
   /** the reader scrolled one pane while the other was still loading: go where they went */
@@ -172,7 +174,7 @@ export function useKeepPlace(
       if (!r.ready) {
         r.ready = true;
         r.since = performance.now();
-        if (r.opening && r.target.page > 1 && !r.follow) {
+        if (r.opening && !r.asked && r.target.page > 1 && !r.follow) {
           useViewStore.getState().toast(`已回到上次阅读的第 ${r.target.page} 页`, 'info');
         }
       }
@@ -191,10 +193,10 @@ export function useKeepPlace(
     r.timer = window.setTimeout(tick, TICK);
   };
 
-  const hold = (target: Spot, lead: Side, opening = false) => {
+  const hold = (target: Spot, lead: Side, opening = false, asked = false) => {
     stop();
     dropLooks();
-    run.current = { target, lead, opening, ready: false, follow: null, since: performance.now(), calm: 0, timer: 0 };
+    run.current = { target, lead, opening, asked, ready: false, follow: null, since: performance.now(), calm: 0, timer: 0 };
     const view = useViewStore.getState();
     if (view.currentPage !== target.page) view.setPage(target.page); // the pages to load
     tick();
@@ -236,6 +238,12 @@ export function useKeepPlace(
     if (!docId || !detailReady || !hasPages || placed.current === docId || run.current) return;
     const detail = useDocStore.getState().detail;
     const count = useViewStore.getState().pageCount;
+    const at = useViewStore.getState().openAt;
+    if (at && at.docId === docId) {
+      useViewStore.setState({ openAt: null });
+      api_.current.hold({ page: Math.min(Math.max(at.page, 1), count), frac: at.frac }, mainSide(useViewStore.getState().panes), true, true);
+      return;
+    }
     const page = Math.min(Math.max(detail?.last_page ?? 1, 1), count);
     const frac = detail?.last_frac ?? 0;
     api_.current.hold({ page, frac: page === 1 && frac <= 0.02 ? 0 : frac }, mainSide(useViewStore.getState().panes), true);

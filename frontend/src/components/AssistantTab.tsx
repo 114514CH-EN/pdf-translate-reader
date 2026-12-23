@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
+import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { usePaperIndex } from '../stores/paperIndex';
 import { useSettingsStore } from '../stores/settings';
@@ -34,6 +35,7 @@ export function AssistantTab({ docId }: { docId: string }) {
   const detailPaper = useDocStore((s) => (s.detail && String(s.detail.id) === docId ? !!s.detail.paper : false));
   const idx = usePaperIndex(docId);
   const isPaper = detailPaper || (!!idx && Object.keys(idx.refs).length >= 3);
+  const manyDocs = useDocStore((s) => s.documents.length > 1);
   const requestPageNav = useViewStore((s) => s.requestPageNav);
   const currentPage = useViewStore((s) => s.currentPage);
   const openSettings = useViewStore((s) => s.openSettings);
@@ -290,6 +292,11 @@ export function AssistantTab({ docId }: { docId: string }) {
         >
           做公式卡
         </button>
+        {manyDocs && (
+          <button type="button" className="chip chip-sm" title="在这门课（或全部文档）里找答案，写明在哪份讲义的第几页" onClick={() => useLibraryStore.getState().openLibrary('ask', '')}>
+            问整门课
+          </button>
+        )}
         <span className="quick-page">第 {currentPage} 页</span>
       </div>
       <div className="chat-input-row">

@@ -42,7 +42,8 @@ interface DocState {
   /** 从零开始: a new document of one empty page, opened in edit mode */
   createBlank: (title: string) => Promise<void>;
   ensureOpen: (id: string) => void;
-  uploadFile: (file: File) => Promise<string | null>;
+  /** `courseId`: the course it goes into */
+  uploadFile: (file: File, courseId?: number | null) => Promise<string | null>;
   /** download a found paper's PDF and open it (an already imported paper just opens); throws on failure */
   importPaper: (paper: PaperInfo) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
@@ -154,12 +155,12 @@ export const useDocStore = create<DocState>((set, get) => ({
     }
   },
 
-  async uploadFile(file) {
+  async uploadFile(file, courseId) {
     set({ uploading: true, error: null });
     try {
-      const { doc_id, warning, converted_by } = await api.uploadDocument(file);
+      const { doc_id, warning, converted_by } = await api.uploadDocument(file, { courseId });
       if (warning) useViewStore.getState().toast(warning, 'error');
-      else if (converted_by) useViewStore.getState().toast(`已用 ${converted_by} 把 Word 文档转成 PDF`, 'success');
+      else if (converted_by) useViewStore.getState().toast(`已用 ${converted_by} 转成 PDF`, 'success');
       await get().loadDocuments();
       await get().openDocument(doc_id);
       set({ uploading: false });

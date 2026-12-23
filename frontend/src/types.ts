@@ -22,6 +22,8 @@ export interface DocumentRow {
   last_page?: number | null;
   /** imported as a paper (document list) */
   is_paper?: number;
+  course_id?: number | null;
+  week?: number | null;
 }
 
 /** A paper as the search finds it, and as a document remembers it. */
@@ -433,8 +435,9 @@ export interface GlossaryTerm {
   origin: string | null;
   status: string; // proposed | approved | rejected
   frequency: number | null;
-  /** global terms apply to every document; doc terms win on conflicts */
-  scope?: 'global' | 'doc';
+  /** global terms apply to every document, a course's to its documents; the narrower scope wins */
+  scope?: 'global' | 'course' | 'doc';
+  course_id?: number | null;
 }
 
 export type ExportFormat = 'md' | 'pdf_translated' | 'pdf_bilingual' | 'pdf_side_by_side' | 'pdf_alternate' | 'pdf_source_edited';
@@ -552,4 +555,60 @@ export interface ReviewToday {
   ahead: { day: string; n: number }[];
   learning: number;
   prefs: { per_day: number; new_per_day: number };
+}
+
+// ---- 课程 ----
+export interface Course {
+  id: number;
+  name: string;
+  /** Monday of week 1 */
+  start_on: string | null;
+  docs: number;
+  /** terms the whole course shares */
+  terms: number;
+}
+
+export interface LibraryHit {
+  /** null: found in a note */
+  block_id: number | null;
+  page_no: number | null;
+  field: 'src' | 'tgt' | 'note';
+  y: number;
+  pre: string;
+  match: string;
+  post: string;
+}
+
+export interface LibraryDocHits {
+  doc_id: number;
+  title: string;
+  week: number | null;
+  total: number;
+  pages: number[];
+  hits: LibraryHit[];
+}
+
+export interface LibrarySearch {
+  q: string;
+  /** words: nobody writes the phrase, but these blocks hold all of its words */
+  how: 'phrase' | 'words';
+  total: number;
+  docs: LibraryDocHits[];
+}
+
+/** A document an answer about a course draws on; `n` is how the answer cites it: [2 p5]. */
+export interface CourseSource {
+  n: number;
+  doc_id: number;
+  title: string;
+  week: number | null;
+  pages: number[];
+}
+
+export interface CourseMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  sources?: CourseSource[];
+  words?: string[];
+  error?: boolean;
 }

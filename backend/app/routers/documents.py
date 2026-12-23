@@ -1,6 +1,7 @@
 """Document upload / list / delete + extraction pipeline entry."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -13,13 +14,14 @@ from fastapi.concurrency import run_in_threadpool
 
 from ..config import UPLOAD_DIR
 from ..db import get_db, rows_to_dicts
-from ..services.convert import SIMPLE, WORD_EXT, ConvertError, office_to_pdf
+from ..services.convert import OFFICE_EXT, SIMPLE, SLIDE_EXT, ConvertError, office_to_pdf
+from ..services.courses import guess_week
 from ..services.extract import EXTRACT_VER, extract_page, restore_placeholders
 from ..services.structure import build_blocks
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
-ALLOWED_EXT = {".pdf"} | WORD_EXT
+ALLOWED_EXT = {".pdf"} | OFFICE_EXT
 
 
 def _doc_dir(doc_id: int) -> Path:
@@ -31,7 +33,7 @@ def list_documents():
     with get_db() as db:
         rows = db.execute(
             "SELECT d.id, d.title, d.page_count, d.source_lang, d.target_lang, d.domain_guess, d.status,"
-            " d.created_at, d.updated_at, d.last_opened_at, d.last_page,"
+            " d.created_at, d.updated_at, d.last_opened_at, d.last_page, d.course_id, d.week,"
             " (d.paper_json IS NOT NULL) AS is_paper,"
             # how far the translation has got (the library cards show it)
             " (SELECT COUNT(*) FROM blocks b WHERE b.doc_id=d.id AND b.type NOT IN ('image','formula')"
@@ -44,31 +46,69 @@ def list_documents():
     return rows_to_dicts(rows)
 
 
-@router.post("")
-async def upload_document(file: UploadFile):
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_EXT:
-        raise HTTPException(400, "仅支持 PDF 和 Word 文件（.pdf .docx .doc .rtf .odt）")
+def _same_file(digest: str) -> int | None:
+    """The document made from this very file, if there is one (older documents get their
+    fingerprint here: from the Word file or slides they came from, else from the PDF)."""
+    with get_db() as db:
+        for r in db.execute("SELECT id FROM documents WHERE file_hash IS NULL AND status='ready'").fetchall():
+            d = _doc_dir(r["id"])
+            src = next((p for p in d.glob("source.*")), d / "original.pdf")
+            if src.is_file():
+                db.execute("UPDATE documents SET file_hash=? WHERE id=?", (hashlib.sha256(src.read_bytes()).hexdigest(), r["id"]))
+        row = db.execute("SELECT id FROM documents WHERE file_hash=? ORDER BY id LIMIT 1", (digest,)).fetchone()
+    return row["id"] if row else None
 
-    title = Path(file.filename or "untitled.pdf").stem
+
+@router.post("")
+async def upload_document(file: UploadFile, course_id: int | None = Form(None), path: str = Form(""),
+                          dedupe: bool = Form(False)):
+    """``course_id``: the course it goes into, ``path``: the file's place in a dropped folder (the
+    week is read from it), ``dedupe``: a file that is already here is only put into the course."""
+    name = file.filename or "untitled.pdf"
+    ext = Path(name).suffix.lower()
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(400, "仅支持 PDF、Word 和 PPT 文件（.pdf .docx .doc .rtf .odt .pptx .ppt .odp）")
+
+    title = Path(name).stem
     data = await file.read()
     if not data:
         raise HTTPException(400, "空文件")
-    source = None  # a Word file: kept next to the PDF made from it
+    digest = hashlib.sha256(data).hexdigest()
+    week = guess_week(f"{path}/{title}") if course_id is not None else None
+    if course_id is not None:
+        with get_db() as db:
+            if db.execute("SELECT 1 FROM courses WHERE id=?", (course_id,)).fetchone() is None:
+                raise HTTPException(404, "课程不存在")
+    if dedupe:
+        known = await run_in_threadpool(_same_file, digest)
+        if known is not None:
+            if course_id is not None:
+                with get_db() as db:
+                    db.execute("UPDATE documents SET course_id=?, week=COALESCE(?, week) WHERE id=?", (course_id, week, known))
+            return {"doc_id": known, "warning": None, "converted_by": None, "existing": True}
+    source = None  # a Word file or slides: kept next to the PDF made from it
     converted_by = None
-    if ext in WORD_EXT:
+    if ext in OFFICE_EXT:
         source = data
         try:
             data, converted_by = await run_in_threadpool(office_to_pdf, data, ext, UPLOAD_DIR / "_convert")
         except ConvertError as e:
             raise HTTPException(400, str(e)) from e
     result = await ingest_pdf(data, title, source=source, source_ext=ext)
+    with get_db() as db:
+        db.execute("UPDATE documents SET file_hash=?, course_id=?, week=? WHERE id=?", (digest, course_id, week, result["doc_id"]))
+        if dedupe:  # one of many: it is on the shelf, but nobody has opened it yet
+            db.execute("UPDATE documents SET last_opened_at=NULL WHERE id=?", (result["doc_id"],))
     if result.get("warning") is None and converted_by == SIMPLE:
         result["warning"] = (
+            "电脑上没找到 PowerPoint、WPS 或 LibreOffice，这份 PPT 用的是内置的简易转换："
+            "文字、图片和表格在原位，图表、SmartArt 和部分样式会丢失。装上其中任意一个后重新导入，效果会好很多。"
+            if ext in SLIDE_EXT else
             "电脑上没找到 Microsoft Word、WPS 或 LibreOffice，这份 Word 文档用的是内置的简易转换："
             "表格、列表和部分排版可能会丢失。装上其中任意一个后重新导入，效果会好很多。"
         )
     result["converted_by"] = converted_by
+    result["existing"] = False
     return result
 
 

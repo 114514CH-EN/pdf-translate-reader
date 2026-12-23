@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDocStore } from '../stores/doc';
 import { useViewStore } from '../stores/view';
+import { resolveShortcuts } from '../lib/shortcuts';
+import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
+import { useSettingsStore } from '../stores/settings';
 import { Icon } from './Icon';
 import { withTransition } from '../lib/transition';
 import { getLang, setLang } from '../lib/i18n';
@@ -58,6 +61,7 @@ export function DocumentTabs() {
     };
   }, [libOpen]);
 
+  const shortcut = resolveShortcuts(useSettingsStore((s) => s.settings.ui?.shortcuts)).library;
   const openReview = useReviewStore((s) => s.openToday);
   const waiting = useReviewStore((s) => s.today?.cards.length ?? 0);
   const onPick = (files: FileList | null) => {
@@ -102,6 +106,20 @@ export function DocumentTabs() {
         </button>
         {libOpen && (
           <div className="menu lib-dropdown" role="menu">
+            {documents.length > 1 && (
+              <button
+                type="button"
+                className="lib-find"
+                onClick={() => {
+                  setLibOpen(false);
+                  useLibraryStore.getState().openLibrary();
+                }}
+              >
+                <Icon name="search" size={14} />
+                <span>在全部文档里搜索或提问</span>
+                <kbd>{shortcut}</kbd>
+              </button>
+            )}
             {documents.length === 0 && <div className="menu-empty">还没有文档，拖拽 PDF 到窗口即可上传</div>}
             {documents.map((d) => {
               const id = String(d.id);

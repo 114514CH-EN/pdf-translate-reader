@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useViewStore } from '../stores/view';
 import type { DocumentRow } from '../types';
 import { useDocStore } from '../stores/doc';
+import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { Icon } from './Icon';
 import { withTransition } from '../lib/transition';
-import { IMPORT_ACCEPT } from '../lib/files';
+import { IMPORT_ACCEPT, IMPORT_HINT, canImport } from '../lib/files';
+import { CourseBar, PickBar, ShelfTabs, WeekHead, groupsOf, useDocDrop } from './library/Shelf';
+import { DOC_DRAG } from './library/drag';
 
 /**
  * What the window shows when no document is open: the library as cards to pick up
@@ -58,10 +61,15 @@ function ReviewStrip() {
 export default function HomeView() {
   const documents = useDocStore((s) => s.documents);
   const openDocument = useDocStore((s) => s.openDocument);
-  const uploadFile = useDocStore((s) => s.uploadFile);
   const uploading = useDocStore((s) => s.uploading);
   const fileRef = useRef<HTMLInputElement>(null);
   const setHomeOpen = useViewStore((s) => s.setHomeOpen);
+  const courses = useLibraryStore((s) => s.courses);
+  const shelf = useLibraryStore((s) => s.shelf);
+  const course = courses.find((c) => c.id === shelf) ?? null;
+  // 整理: documents ticked, to be put into a course or a week together
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const { dropProps, over } = useDocDrop();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   // 悬停预览: rest the pointer on a card for a moment and it comes forward with more to see
@@ -82,6 +90,16 @@ export default function HomeView() {
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
   const pick = () => fileRef.current?.click();
+  /** one file is opened; several are put on the shelf one after the other */
+  const takeFiles = (files: File[]) => {
+    const good = files.filter((f) => canImport(f.name));
+    if (!good.length) {
+      if (files.length) useDocStore.setState({ error: IMPORT_HINT });
+      return;
+    }
+    if (good.length === 1) void useDocStore.getState().uploadFile(good[0], course?.id);
+    else void useLibraryStore.getState().importFiles(good.map((file) => ({ file, path: file.name })), course);
+  };
   const newBlank = () => {
     const d = new Date();
     const title = `新文档 ${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -96,7 +114,7 @@ export default function HomeView() {
       multiple
       hidden
       onChange={(e) => {
-        for (const f of Array.from(e.target.files ?? [])) void uploadFile(f);
+        takeFiles(Array.from(e.target.files ?? []));
         e.target.value = '';
       }}
     />
@@ -111,8 +129,8 @@ export default function HomeView() {
             <span className="home-drop-icon">
               <Icon name="upload" size={26} />
             </span>
-            <span className="home-drop-title">{uploading ? '正在上传…' : '把 PDF 或 Word 拖到这里'}</span>
-            <span className="home-drop-sub">或者点击选择文件</span>
+            <span className="home-drop-title">{uploading ? '正在上传…' : '把 PDF、Word 或 PPT 拖到这里'}</span>
+            <span className="home-drop-sub">一整门课的文件夹也可以，或者点击选择文件</span>
           </button>
           <button type="button" className="btn home-blank" onClick={() => useViewStore.getState().openPaperSearch()}>
             <Icon name="search" size={15} />
@@ -123,7 +141,7 @@ export default function HomeView() {
             或者从一张空白页开始，自己写一份
           </button>
           <ol className="home-steps">
-            <li>上传一份 PDF 或 Word 文档（论文、课件、手册都可以）</li>
+            <li>上传一份 PDF、Word 或 PPT（论文、课件、手册都可以）</li>
             <li>在 ⚙ 设置里填好翻译 API，点「翻译全文」</li>
             <li>左边原文、右边译文，版式一致，对照着读</li>
           </ol>
@@ -155,7 +173,8 @@ export default function HomeView() {
   const cur = state(current);
 
   const q = query.trim().toLowerCase();
-  const rest = documents
+  const mine = documents.filter((d) => shelf === 'all' || (shelf === 'none' ? !d.course_id : d.course_id === shelf));
+  const rest = mine
     .filter((d) => !q || d.title.toLowerCase().includes(q))
     .sort((a, b) => {
       if (sort === 'name') return a.title.localeCompare(b.title, 'zh');
@@ -163,6 +182,65 @@ export default function HomeView() {
       if (sort === 'pages') return b.page_count - a.page_count;
       return 0; // recent: the order the server gave
     });
+
+  const cardOf = (d: DocumentRow) => {
+    const st = state(d);
+    const page = Math.min(Math.max(d.last_page ?? 1, 1), d.page_count || 1);
+    const id = String(d.id);
+    const on = picked?.has(id) ?? false;
+    const of = shelf === 'all' ? courses.find((c) => c.id === d.course_id) : undefined;
+    return (
+      <button
+        key={d.id}
+        type="button"
+        className={`home-card${picked ? ' is-picking' : ''}${on ? ' is-picked' : ''}`}
+        aria-pressed={picked ? on : undefined}
+        draggable
+        onDragStart={(e) => {
+          dropPeek(false);
+          // one of the ticked ones takes the others along
+          const ids = on && picked ? [...picked] : [id];
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData(DOC_DRAG, JSON.stringify(ids));
+        }}
+        onClick={() => {
+          if (!picked) {
+            go(d);
+            return;
+          }
+          const next = new Set(picked);
+          if (on) next.delete(id);
+          else next.add(id);
+          setPicked(next);
+        }}
+        onMouseEnter={(e) => !picked && armPeek(id, e.currentTarget)}
+        onMouseLeave={() => dropPeek()}
+      >
+        <span className="home-thumb">
+          <img
+            src={thumb(d)}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            onLoad={(e) => e.currentTarget.classList.toggle('is-wide', e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
+          />
+          {/* what you get by opening it, shown when the card is pointed at */}
+          {!picked && <span className="home-thumb-note">{page > 1 ? `读到第 ${page} 页` : '从头开始读'}</span>}
+          {picked && <span className="home-tick">{on && <Icon name="check" size={14} />}</span>}
+        </span>
+        <span className="home-card-title">{d.title}</span>
+        <span className="home-card-meta">
+          <span>{`${d.page_count} 页`}</span>
+          <span>{st.label}</span>
+          {of && <span className="home-card-course">{of.name}</span>}
+          {of && d.week ? <span>{`第 ${d.week} 周`}</span> : null}
+        </span>
+        <span className="home-card-bar" aria-hidden="true">
+          <span style={{ width: `${st.pct}%` }} />
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="home">
@@ -209,8 +287,8 @@ export default function HomeView() {
 
         <section className="home-lib" aria-label="全部文档">
           <div className="home-head">
-            <h2 className="home-title">全部文档</h2>
-            <span className="home-count">{q ? `${rest.length} / ${documents.length}` : documents.length} 份</span>
+            <h2 className="home-title">文档</h2>
+            <span className="home-count">{q ? `${rest.length} / ${mine.length} 份` : `${mine.length} 份`}</span>
             <span className="home-head-gap" />
             <label className="home-search">
               <Icon name="search" size={13} />
@@ -221,54 +299,44 @@ export default function HomeView() {
                 autoComplete="off"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && query.trim() && useLibraryStore.getState().openLibrary('search', query.trim())}
               />
             </label>
             <select className="home-sort" aria-label="排序" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              <option value="recent">最近打开</option>
+              <option value="recent">{course ? '按周' : '最近打开'}</option>
               <option value="name">名称</option>
               <option value="progress">翻译进度</option>
               <option value="pages">页数</option>
             </select>
+            <button type="button" className={`btn btn-sm${picked ? ' active' : ''}`} aria-pressed={!!picked} title="勾选几份文档，一起归到课程或标上周数" onClick={() => setPicked(picked ? null : new Set())}>
+              整理
+            </button>
           </div>
-          <div className="home-grid">
-            {rest.map((d) => {
-              const st = state(d);
-              const page = Math.min(Math.max(d.last_page ?? 1, 1), d.page_count || 1);
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  className="home-card"
-                  onClick={() => go(d)}
-                  onMouseEnter={(e) => armPeek(String(d.id), e.currentTarget)}
-                  onMouseLeave={() => dropPeek()}
-                >
-                  <span className="home-thumb">
-                    <img src={thumb(d)} alt="" loading="lazy" draggable={false} />
-                    {/* what you get by opening it, shown when the card is pointed at */}
-                    <span className="home-thumb-note">{page > 1 ? `读到第 ${page} 页` : '从头开始读'}</span>
-                  </span>
-                  <span className="home-card-title">{d.title}</span>
-                  <span className="home-card-meta">
-                    <span>{d.page_count} 页</span>
-                    <span>{st.label}</span>
-                  </span>
-                  <span className="home-card-bar" aria-hidden="true">
-                    <span style={{ width: `${st.pct}%` }} />
-                  </span>
-                </button>
-              );
-            })}
-            {!q && (
-              <button type="button" className="home-card home-add" onClick={pick} disabled={uploading}>
-                <span className="home-thumb">
-                  <Icon name="plus" size={26} />
-                </span>
-                <span className="home-card-title">{uploading ? '正在上传…' : '添加文档'}</span>
-                <span className="home-card-meta">点击选择，或拖到窗口里</span>
-              </button>
-            )}
-          </div>
+          <ShelfTabs dropProps={dropProps} over={over} />
+          {course && <CourseBar course={course} />}
+          {q && (
+            <button type="button" className="link-btn home-inside" onClick={() => useLibraryStore.getState().openLibrary('search', query.trim())}>
+              {`在内容里找「${query.trim()}」`}
+            </button>
+          )}
+          {groupsOf(rest, course, sort === 'recent' && !q).map((g) => (
+            <div key={g.key} className={`home-week${g.week !== undefined && over === `week:${g.week}` ? ' is-over' : ''}`} {...(g.week !== undefined ? dropProps(`week:${g.week}`, { course_id: course!.id, week: g.week || null }) : {})}>
+              {g.week !== undefined && <WeekHead course={course!} week={g.week} docs={g.docs} />}
+              <div className="home-grid">
+                {g.docs.map((d) => cardOf(d))}
+                {g.last && !q && !picked && (
+                  <button type="button" className="home-card home-add" onClick={pick} disabled={uploading}>
+                    <span className="home-thumb">
+                      <Icon name="plus" size={26} />
+                    </span>
+                    <span className="home-card-title">{uploading ? '正在上传…' : '添加文档'}</span>
+                    <span className="home-card-meta">{course ? '会放进这门课' : '点击选择，或拖到窗口里'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {picked && <PickBar picked={picked} all={rest.map((d) => String(d.id))} onPick={setPicked} onDone={() => setPicked(null)} />}
           {q && rest.length === 0 && <div className="empty-hint">没有名称里带「{query.trim()}」的文档</div>}
         </section>
       </div>

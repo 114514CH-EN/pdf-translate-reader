@@ -7,6 +7,7 @@ from collections import Counter
 
 from ..db import get_db
 from . import prompts
+from .glossary_scope import FOR_DOC
 from .llm_client import chat_completion, explain_error
 from .settings_store import bump_glossary_rev, load_settings
 from .translate_worker import _job_update, create_job
@@ -60,7 +61,7 @@ async def run_extract_terms(job_id: int, doc_id: int) -> None:
     with get_db() as db:
         existing = {
             r["src_term"].lower()
-            for r in db.execute("SELECT src_term FROM glossary WHERE doc_id=? OR doc_id IS NULL", (doc_id,)).fetchall()
+            for r in db.execute(f"SELECT src_term FROM glossary WHERE {FOR_DOC}", (doc_id, doc_id)).fetchall()
         }
         added = 0
         for t in terms:

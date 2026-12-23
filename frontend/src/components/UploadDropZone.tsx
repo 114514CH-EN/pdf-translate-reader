@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDocStore } from '../stores/doc';
-import { IMPORT_HINT, canImport } from '../lib/files';
+import { useLibraryStore } from '../stores/library';
+import { useViewStore } from '../stores/view';
+import { IMPORT_HINT, canImport, droppedEntries, filesOf } from '../lib/files';
 
 /**
- * Full-window drag & drop overlay for PDF uploads.
+ * Full-window drag & drop overlay: one file is opened, several go on the shelf, a folder
+ * becomes a course (after asking which).
  */
 export function UploadDropZone({ children }: { children: ReactNode }) {
   const uploadFile = useDocStore((s) => s.uploadFile);
@@ -41,13 +44,22 @@ export function UploadDropZone({ children }: { children: ReactNode }) {
       setDragging(false);
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
-      for (const file of Array.from(files)) {
-        if (canImport(file.name)) {
-          void uploadFile(file);
-        } else {
-          useDocStore.setState({ error: IMPORT_HINT });
-        }
+      const { shelf, courses, offerFolder, importFiles } = useLibraryStore.getState();
+      const atHome = useViewStore.getState().homeOpen || !useDocStore.getState().activeId;
+      const course = (atHome && courses.find((c) => c.id === shelf)) || null;
+      const entries = droppedEntries(e.dataTransfer!);
+      const folders = entries.filter((x) => x.isDirectory);
+      if (folders.length) {
+        void filesOf(entries).then((found) => {
+          if (found.length) offerFolder(folders.length === 1 ? folders[0].name : (course?.name ?? folders[0].name), found);
+          else useDocStore.setState({ error: '这个文件夹里没有 PDF、Word 或 PPT 文件' });
+        });
+        return;
       }
+      const good = Array.from(files).filter((f) => canImport(f.name));
+      if (good.length < files.length) useDocStore.setState({ error: IMPORT_HINT });
+      if (good.length === 1) void uploadFile(good[0], course?.id);
+      else if (good.length) void importFiles(good.map((file) => ({ file, path: file.name })), course);
     },
     [uploadFile],
   );
@@ -70,7 +82,7 @@ export function UploadDropZone({ children }: { children: ReactNode }) {
       {children}
       {dragging && (
         <div className="drop-overlay">
-          <div className="drop-overlay-card">松开以导入 PDF 或 Word</div>
+          <div className="drop-overlay-card">松开以导入：PDF、Word、PPT，或一门课的文件夹</div>
         </div>
       )}
     </div>

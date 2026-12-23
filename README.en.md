@@ -13,7 +13,7 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 ## Features
 
 **Translation**
-- Opens PDFs and Word documents (.docx / .doc / .rtf / .odt). Word files are turned into a PDF on import with whatever is already on the computer (Microsoft Word, WPS or LibreOffice), so the layout matches; with none of them a .docx still opens through a simple built-in conversion (tables and lists may be lost)
+- Opens PDFs, Word documents (.docx / .doc / .rtf / .odt) and slides (.pptx / .ppt / .odp). Word and PowerPoint files are turned into a PDF on import with whatever is already on the computer (Microsoft Office, WPS or LibreOffice), so the layout matches; with none of them .docx and .pptx still open through a simple built-in conversion (some of the layout is lost)
 - Page view: the translation keeps the original's positions, font sizes and colours (headings, numbered-list indents and table cell alignment follow the source). A sentence-by-sentence view lets you edit each sentence
 - Formulas are never re-typeset: inline and display math are cropped from the rendered page, so subscripts and superscripts match the original
 - Text inside pictures can be translated too (Settings → Translation, off by default): text is recognised locally and painted back at the same place, size and colour
@@ -61,6 +61,16 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - Configured with its own model, separately from translation. It answers from the document and cites pages like `[p3]`, which you can click to jump to
 - One click to "explain" a selected passage or "walk through" a formula; "summarise this page" and "test this page"; formula cards for the page
 - Formulas in answers are rendered with KaTeX; supports DeepSeek V4 thinking mode, with the reasoning available to expand
+
+**Courses**
+- **Drop the folder of a course into the window** and it becomes a course: its PDF, Word and PowerPoint files are imported in one go, weeks are read from file and folder names (Week 3, wk03), and files that are already here are not imported twice. Cards can also be dragged, or sorted several at a time
+- The home page shows a course week by week; give the first day of term and each week shows its dates
+- **Search every handout at once** (Ctrl+K): originals, translations and your own notes, listed by handout and page
+- **Ask the whole course**: "which lectures mention this?" The answer names handout and page. Where a term occurs is counted, not guessed by the model
+- **Terms shared by a course**: a translation settled in one handout is used in all of them
+- **A week's notes as Markdown**: summaries, highlights, notes, formula cards, terms and missed questions, with the source files listed at the end. Page numbers link back into the app. Copy it into Notion, or download it together with the source files
+
+![Asking the whole course](docs/img/course.png)
 
 **Review**
 - **A daily round** (Review in the tab bar or on the home page): terms, highlighted passages, formulas and missed questions as a stack of cards that come back just before you would forget them, a few minutes a day. The answer is folded under the question: Space opens it, then "forgot / with effort / remembered". The open FSRS algorithm decides when a card comes next

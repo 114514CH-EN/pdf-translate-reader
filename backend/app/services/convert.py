@@ -1,12 +1,13 @@
-"""Word documents in: turn .docx / .doc / .rtf / .odt into a PDF, which the rest of the app reads.
+"""Word documents and slides in: turn .docx / .doc / .rtf / .odt and .pptx / .ppt / .odp into a
+PDF, which the rest of the app reads.
 
 The best result comes from the program that made the file, so this asks, in order:
 
-  1. Microsoft Word   (Windows, through its COM interface, driven by PowerShell)
-  2. WPS 文字          (Windows, the same interface under its own name)
+  1. Microsoft Office (Windows, through its COM interface, driven by PowerShell)
+  2. WPS              (Windows, the same interface under its own names)
   3. LibreOffice      (any system, `soffice --headless --convert-to pdf`)
-  4. MuPDF            (built in, .docx only) — always there, but it lays the text out
-                      itself: tables, lists and most styling are lost, so the upload says so
+  4. built in         (.docx through MuPDF, .pptx through pptx_simple) — always there, but
+                      much of the layout is lost, so the upload says so
 
 Nothing new has to be installed for any of these; each one that is missing is skipped.
 """
@@ -23,6 +24,8 @@ from pathlib import Path
 import pymupdf as fitz
 
 WORD_EXT = {".docx", ".doc", ".rtf", ".odt"}
+SLIDE_EXT = {".pptx", ".ppt", ".odp"}
+OFFICE_EXT = WORD_EXT | SLIDE_EXT
 TIMEOUT = 180  # a long document in Word takes a while; a hung converter must not hang the upload
 
 SIMPLE = "内置转换"
@@ -59,15 +62,34 @@ try {
 
 COM_APPS = [("Microsoft Word", "Word.Application"), ("WPS 文字", "KWps.Application")]
 
+# PowerPoint runs once for the whole desktop: the object may be the very program the reader has
+# their own slides open in. It is only told to quit when it was not running before.
+_PS_SLIDES = r"""
+$ErrorActionPreference = 'Stop'
+$was = [bool](Get-Process -Name POWERPNT, wpp -ErrorAction SilentlyContinue)
+$app = New-Object -ComObject $env:PDFTR_PROGID
+try { $app.DisplayAlerts = 1 } catch {}
+try {
+  $deck = $app.Presentations.Open($env:PDFTR_SRC, -1, 0, 0)
+  $deck.SaveAs($env:PDFTR_OUT, 32)
+  $deck.Close()
+} finally {
+  try { if (-not $was -and $app.Presentations.Count -eq 0) { $app.Quit() } } catch {}
+  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($app)
+}
+"""
 
-def _via_com(progid: str, src: Path, out: Path) -> bool:
+SLIDE_APPS = [("Microsoft PowerPoint", "PowerPoint.Application"), ("WPS 演示", "KWpp.Application")]
+
+
+def _via_com(progid: str, src: Path, out: Path, script: str = _PS) -> bool:
     ps = shutil.which("powershell") or shutil.which("pwsh")
     if not ps:
         return False
     env = {**os.environ, "PDFTR_PROGID": progid, "PDFTR_SRC": str(src), "PDFTR_OUT": str(out)}
     try:
         subprocess.run(
-            [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", _PS],
+            [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
             env=env, capture_output=True, timeout=TIMEOUT, check=False, **_no_window(),
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -125,6 +147,18 @@ def _via_mupdf(src: Path, out: Path) -> bool:
     return _is_pdf(out)
 
 
+def _via_simple_slides(src: Path, out: Path) -> bool:
+    if src.suffix.lower() != ".pptx":
+        return False
+    from .pptx_simple import render
+
+    try:
+        out.write_bytes(render(src.read_bytes()))
+    except Exception:  # noqa: BLE001 — damaged, or nothing in it that can be drawn
+        return False
+    return _is_pdf(out)
+
+
 def _is_pdf(p: Path) -> bool:
     try:
         if not p.is_file() or p.stat().st_size == 0:
@@ -137,13 +171,14 @@ def _is_pdf(p: Path) -> bool:
 
 # what the start of each kind of file looks like: LibreOffice would otherwise happily open a
 # damaged or misnamed file as plain text and "convert" its bytes into a page of gibberish
-_MAGIC = {".docx": (b"PK\x03\x04",), ".odt": (b"PK\x03\x04",), ".doc": (b"\xd0\xcf\x11\xe0",), ".rtf": (b"{\\rtf",)}
+_ZIP, _OLE = (b"PK\x03\x04",), (b"\xd0\xcf\x11\xe0",)
+_MAGIC = {".docx": _ZIP, ".odt": _ZIP, ".doc": _OLE, ".rtf": (b"{\\rtf",), ".pptx": _ZIP, ".odp": _ZIP, ".ppt": _OLE}
 
 
 def office_to_pdf(data: bytes, ext: str, work: Path) -> tuple[bytes, str]:
-    """The PDF for a Word file's bytes, and which program made it (SIMPLE: the built-in one)."""
+    """The PDF for a Word or slides file, and which program made it (SIMPLE: the built-in way)."""
     ext = ext.lower()
-    if ext not in WORD_EXT:
+    if ext not in OFFICE_EXT:
         raise ConvertError("不支持这种文件")
     if not data.startswith(_MAGIC[ext]):
         raise ConvertError(f"这个文件不是有效的 {ext} 文档：它可能已损坏，或者扩展名不对")
@@ -156,17 +191,25 @@ def office_to_pdf(data: bytes, ext: str, work: Path) -> tuple[bytes, str]:
         src.write_bytes(data)
         out = job / "out.pdf"
         if sys.platform == "win32":
-            for name, progid in COM_APPS:
-                if _via_com(progid, src, out):
+            slides = ext in SLIDE_EXT
+            for name, progid in SLIDE_APPS if slides else COM_APPS:
+                if _via_com(progid, src, out, _PS_SLIDES if slides else _PS):
                     return out.read_bytes(), name
         if _via_libreoffice(src, out):
             return out.read_bytes(), "LibreOffice"
-        if _via_mupdf(src, out):
+        if _via_mupdf(src, out) or _via_simple_slides(src, out):
             return out.read_bytes(), SIMPLE
     finally:
         shutil.rmtree(job, ignore_errors=True)
     if ext == ".docx":
         raise ConvertError("这个 Word 文件转换失败：它可能已损坏，或设置了打开密码")
+    if ext == ".pptx":
+        raise ConvertError("这份 PPT 转换失败：它可能已损坏，或设置了打开密码")
+    if ext in SLIDE_EXT:
+        raise ConvertError(
+            f"打开 {ext} 文件需要电脑上装有 Microsoft PowerPoint、WPS 或 LibreOffice（都没找到，或转换失败）。"
+            "也可以先另存为 .pptx 或 PDF 再导入"
+        )
     raise ConvertError(
         f"打开 {ext} 文件需要电脑上装有 Microsoft Word、WPS 或 LibreOffice（都没找到，或转换失败）。"
         "也可以先在 Word 里另存为 .docx 或 PDF 再导入"

@@ -17,6 +17,7 @@ import re
 
 from ..db import get_db
 from . import prompts
+from .glossary_scope import FOR_DOC, RANK
 from .llm_client import chat_completion, explain_error
 from .settings_store import load_settings
 from .translate_worker import (
@@ -49,9 +50,9 @@ def find_candidates(doc_id: int, lang: str) -> tuple[list[dict], list[dict]]:
         terms = [
             dict(r)
             for r in db.execute(
-                "SELECT src_term, tgt_term FROM glossary WHERE (doc_id=? OR doc_id IS NULL) AND status='approved'"
-                " ORDER BY (doc_id IS NULL) ASC",
-                (doc_id,),
+                f"SELECT src_term, tgt_term FROM glossary WHERE {FOR_DOC} AND status='approved'"
+                f" ORDER BY {RANK}",
+                (doc_id, doc_id),
             )
         ]
         rows = db.execute(

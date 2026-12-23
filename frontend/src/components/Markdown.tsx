@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { katexNow, loadKatex } from '../lib/katex';
 
 /**
@@ -32,10 +32,25 @@ export function TeX({ src, display }: { src: string; display: boolean }) {
   );
 }
 
+/** Answers about several documents cite them as [2 p5]: document 2, page 5 (components/library). */
+export const DocRefs = createContext<{ title: (n: number) => string | undefined; open: (n: number, page: number) => void } | null>(null);
+
+function DocRef({ n, page, raw }: { n: number; page: number; raw: string }) {
+  const refs = useContext(DocRefs);
+  const title = refs?.title(n);
+  if (!refs || !title) return <>{raw}</>;
+  return (
+    <button type="button" className="page-ref is-doc" title={`${title}，第 ${page} 页`} onClick={() => refs.open(n, page)}>
+      <span>{title}</span>
+      {`p${page}`}
+    </button>
+  );
+}
+
 function inline(text: string, onPage?: (n: number) => void, keyBase = ''): ReactNode[] {
   const out: ReactNode[] = [];
   const re =
-    /(\$\$[^$]+\$\$|\\\((?:[^\\]|\\(?!\)))+\\\)|\$(?!\s)(?:[^$\\\n]|\\.)+?(?<!\s)\$(?!\d)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|\[p(\d+)(?:[-–]\d+)?\])/g;
+    /(\$\$[^$]+\$\$|\\\((?:[^\\]|\\(?!\)))+\\\)|\$(?!\s)(?:[^$\\\n]|\\.)+?(?<!\s)\$(?!\d)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|\[p(\d+)(?:[-–]\d+)?\]|\[(\d+)\s*p(\d+)(?:[-–]\d+)?\])/g;
   let last = 0;
   let k = 0;
   for (const m of text.matchAll(re)) {
@@ -55,7 +70,8 @@ function inline(text: string, onPage?: (n: number) => void, keyBase = ''): React
           {tok.slice(1, -1)}
         </button>,
       );
-    } else out.push(<em key={key}>{tok.slice(1, -1)}</em>);
+    } else if (tok.startsWith('[') && m[3]) out.push(<DocRef key={key} n={Number(m[3])} page={Number(m[4])} raw={tok} />);
+    else out.push(<em key={key}>{tok.slice(1, -1)}</em>);
     last = i + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));

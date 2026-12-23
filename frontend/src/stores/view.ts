@@ -121,6 +121,8 @@ interface ViewState {
   /** Block briefly outlined in both panes (search result / jump target). */
   flashBlockId: string | null;
   flashSeq: number;
+  /** a document about to be opened at a particular place, instead of where it was left */
+  openAt: { docId: string; page: number; frac: number } | null;
   /** fraction (0..1) into the target page for the next nav request (restored reading position) */
   navFrac: number;
   /** Block id currently hovered — cross-pane highlight. */
@@ -211,6 +213,7 @@ export const useViewStore = create<ViewState>((set, get) => ({
   settingsOpen: false,
   settingsTab: 'translate',
   searchOpen: false,
+  openAt: null,
   flashBlockId: null,
   flashSeq: 0,
   navFrac: 0,

@@ -16,6 +16,7 @@ from datetime import date, timedelta
 
 from ..db import get_db
 from . import srs
+from .glossary_scope import FOR_DOC, RANK
 from .sentence_split import auto_align, sentence_units
 
 KINDS = ("term", "highlight", "formula", "quiz")
@@ -162,8 +163,8 @@ def _cloze(db, h: dict) -> dict | None:
     field = "src_term" if h["pane"] == "src" else "tgt_term"
     best = None
     for g in db.execute(
-        "SELECT src_term, tgt_term FROM glossary WHERE (doc_id=? OR doc_id IS NULL) AND status!='rejected'"
-        " AND src_term!='' AND tgt_term!=''", (h["doc_id"],)
+        f"SELECT src_term, tgt_term FROM glossary WHERE {FOR_DOC} AND status!='rejected'"
+        " AND src_term!='' AND tgt_term!=''", (h["doc_id"], h["doc_id"])
     ):
         term = flat(g[field])
         if len(term) < (4 if h["pane"] == "src" else 2) or len(term) > len(text) * 0.6:
@@ -271,8 +272,8 @@ def _more_terms(db, docs: list[dict], n: int) -> int:
             " ORDER BY page_no, order_idx", (d["id"],))]
         found = []
         for g in db.execute(
-            "SELECT * FROM glossary WHERE (doc_id=? OR doc_id IS NULL) AND status!='rejected'"
-            " AND trim(src_term)!='' AND trim(tgt_term)!=''", (d["id"],)
+            f"SELECT * FROM glossary WHERE {FOR_DOC} AND status!='rejected'"
+            f" AND trim(src_term)!='' AND trim(tgt_term)!='' ORDER BY {RANK}", (d["id"], d["id"])
         ).fetchall():
             src, tgt = flat(g["src_term"]), flat(g["tgt_term"])
             key = src.lower()

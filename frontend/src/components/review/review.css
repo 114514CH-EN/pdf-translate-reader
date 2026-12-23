@@ -241,7 +241,7 @@
 .rv-row-body .rv-answer { margin-top: 8px; font-size: 16px; }
 .rv-row-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .rv-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 18px; font-size: 12.5px; color: var(--text-dim); }
-.rv-prefs select { margin-left: 6px; }
+.rv-prefs select { height: 28px; margin-left: 6px; padding: 0 8px; border: var(--bw) solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 12.5px; }
 
 /* ---------- putting a formula card right ---------- */
 .rv-form { display: grid; gap: 12px; padding: 22px 26px 24px; }

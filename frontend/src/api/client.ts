@@ -23,6 +23,9 @@ import type {
   TranslateRequest,
   PaperInfo,
   PaperIndex,
+  Course,
+  CourseMessage,
+  LibrarySearch,
   FormulaPart,
   Grade,
   ReviewCard,
@@ -129,9 +132,53 @@ export const api = {
     return request<DocumentRow[]>('/documents');
   },
 
-  async uploadDocument(file: File): Promise<{ doc_id: string; warning?: string | null; converted_by?: string | null }> {
+  // ---- 课程 ----
+  listCourses(): Promise<Course[]> {
+    return request('/courses');
+  },
+  createCourse(body: { name: string; start_on?: string | null }): Promise<Course> {
+    return request('/courses', jsonInit('POST', body));
+  },
+  updateCourse(id: number, body: { name?: string; start_on?: string | null }): Promise<Course> {
+    return request(`/courses/${id}`, jsonInit('PUT', body));
+  },
+  deleteCourse(id: number): Promise<void> {
+    return request(`/courses/${id}`, { method: 'DELETE' });
+  },
+  /** put documents into a course (null: out of any) and / or a week ("auto": read from the titles) */
+  placeDocuments(ids: string[], where: { course_id?: number | null; week?: number | 'auto' | null }): Promise<{ id: number; course_id: number | null; week: number | null }[]> {
+    return request('/courses/place', jsonInit('POST', { ids: ids.map(Number), ...where }));
+  },
+  guessWeeks(names: string[]): Promise<(number | null)[]> {
+    return request('/courses/guess-weeks', jsonInit('POST', { names }));
+  },
+  searchLibrary(q: string, courseId: number | null, signal?: AbortSignal): Promise<LibrarySearch> {
+    return request(`/library/search?q=${encodeURIComponent(q)}${courseId ? `&course_id=${courseId}` : ''}`, { signal });
+  },
+  courseChat(courseId: number | null): Promise<CourseMessage[]> {
+    return request(`/library/chat${courseId ? `?course_id=${courseId}` : ''}`);
+  },
+  clearCourseChat(courseId: number | null): Promise<void> {
+    return request(`/library/chat${courseId ? `?course_id=${courseId}` : ''}`, { method: 'DELETE' });
+  },
+  async courseNotes(courseId: number, opts: { week: number | null; notion: boolean; base: string }): Promise<{ text: string; kept: number }> {
+    const res = await fetch(`${BASE}/courses/${courseId}/notes`, jsonInit('POST', { ...opts, text: true }));
+    if (!res.ok) throw await parseError(res);
+    return { text: await res.text(), kept: Number(res.headers.get('X-Kept') ?? 0) };
+  },
+  downloadCourseNotes(courseId: number, opts: { week: number | null; notion: boolean; base: string; zip: boolean }): Promise<void> {
+    return downloadBlob(`/courses/${courseId}/notes`, jsonInit('POST', opts), opts.zip ? 'notes.zip' : 'notes.md');
+  },
+
+  async uploadDocument(
+    file: File,
+    into: { courseId?: number | null; path?: string; dedupe?: boolean } = {},
+  ): Promise<{ doc_id: string; warning?: string | null; converted_by?: string | null; existing?: boolean }> {
     const form = new FormData();
     form.append('file', file);
+    if (into.courseId) form.append('course_id', String(into.courseId));
+    if (into.path) form.append('path', into.path);
+    if (into.dedupe) form.append('dedupe', 'true');
     let res: Response;
     try {
       res = await fetch(BASE + '/documents', { method: 'POST', body: form });
@@ -139,7 +186,7 @@ export const api = {
       throw new ApiError(e instanceof Error ? e.message : '网络错误', 0);
     }
     if (!res.ok) throw await parseError(res);
-    return (await res.json()) as { doc_id: string; warning?: string | null; converted_by?: string | null };
+    return (await res.json()) as { doc_id: string; warning?: string | null; converted_by?: string | null; existing?: boolean };
   },
 
   searchPapers(q: string, signal?: AbortSignal): Promise<{ kind: string; results: PaperInfo[] }> {
@@ -412,6 +459,7 @@ export const api = {
     tgt_term: string;
     note?: string;
     status?: string;
+    scope?: 'global' | 'course' | 'doc';
   }): Promise<GlossaryTerm> {
     return request<GlossaryTerm>('/glossary', jsonInit('POST', body));
   },
@@ -419,7 +467,7 @@ export const api = {
   updateGlossary(
     id: string,
     body: Partial<Pick<GlossaryTerm, 'src_term' | 'tgt_term' | 'note' | 'status'>> & {
-      scope?: 'global' | 'doc';
+      scope?: 'global' | 'course' | 'doc';
       doc_id?: string;
     },
   ): Promise<GlossaryTerm> {
@@ -429,7 +477,7 @@ export const api = {
   /** several terms at once: a status, global / document-only, or delete */
   batchGlossary(
     ids: string[],
-    change: { status: string } | { scope: 'global' } | { scope: 'doc'; doc_id: string } | { delete: true },
+    change: { status: string } | { scope: 'global' } | { scope: 'doc' | 'course'; doc_id: string } | { delete: true },
   ): Promise<{ changed: number }> {
     return request<{ changed: number }>('/glossary/batch', jsonInit('POST', { ids, ...change }));
   },

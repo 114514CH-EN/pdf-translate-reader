@@ -10,6 +10,7 @@ from typing import Any
 
 from ..db import get_db
 from . import code_blocks, prompts
+from .glossary_scope import FOR_DOC, RANK
 from .llm_client import ModelReplyError, chat_completion, explain_error, is_hopeless
 from .sentence_split import join_units, sentence_units
 from .settings_store import load_settings
@@ -198,17 +199,23 @@ def repair_placeholders(text: str, expected: list[str]) -> str:
 def _glossary_for_batch(doc_id: int, batch_texts: str) -> list[dict]:
     with get_db() as db:
         rows = db.execute(
-            "SELECT src_term, tgt_term, note, status FROM glossary WHERE (doc_id=? OR doc_id IS NULL)"
-            " AND status!='rejected' ORDER BY (status='approved') DESC, (doc_id IS NULL) ASC, frequency DESC, id"
-            " LIMIT 120",
-            (doc_id,),
+            f"SELECT src_term, tgt_term, note, status FROM glossary WHERE {FOR_DOC}"
+            f" AND status!='rejected' ORDER BY (status='approved') DESC, {RANK}, frequency DESC, id"
+            " LIMIT 240",
+            (doc_id, doc_id),
         ).fetchall()
     terms = [dict(r) for r in rows]
     approved = [t for t in terms if t["status"] == "approved"]
     proposed = [t for t in terms if t["status"] == "proposed"]
-    low = batch_texts.lower()
+    low = " ".join(batch_texts.lower().split())
     hit = [t for t in proposed if t["src_term"].lower() in low]
-    merged = approved + hit
+    if len(approved) > 30:
+        # a whole course's glossary does not fit: what this batch contains comes first
+        here = [t for t in approved if t["src_term"].lower() in low]
+        approved = here + [t for t in approved if t not in here][: max(0, 30 - len(here))]
+        merged = approved[: len(here)] + hit + approved[len(here):]
+    else:
+        merged = approved + hit
     seen, out = set(), []
     for t in merged:
         k = t["src_term"].lower()

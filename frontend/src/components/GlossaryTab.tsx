@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client';
+import { useDocStore } from '../stores/doc';
+import { useLibraryStore } from '../stores/library';
 import { useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { GlossaryTerm } from '../types';
@@ -20,6 +22,9 @@ const STATUS_OPTIONS = [
 export function GlossaryTab({ docId }: { docId: string }) {
   const toast = useViewStore((s) => s.toast);
   const job = useTranslationStore((s) => s.job);
+  // the course this document belongs to: its terms can be shared by all of the course's handouts
+  const courseId = useDocStore((s) => s.documents.find((d) => String(d.id) === String(docId))?.course_id ?? null);
+  const courseName = useLibraryStore((s) => s.courses.find((c) => c.id === courseId)?.name ?? '');
   const [terms, setTerms] = useState<GlossaryTerm[]>([]);
   const [loading, setLoading] = useState(false);
   const [newSrc, setNewSrc] = useState('');
@@ -95,7 +100,7 @@ export function GlossaryTab({ docId }: { docId: string }) {
 
   const patch = async (
     id: string,
-    body: Partial<Pick<GlossaryTerm, 'src_term' | 'tgt_term' | 'note' | 'status'>> & { scope?: 'global' | 'doc'; doc_id?: string },
+    body: Partial<Pick<GlossaryTerm, 'src_term' | 'tgt_term' | 'note' | 'status'>> & { scope?: 'global' | 'course' | 'doc'; doc_id?: string },
   ) => {
     // the row changes at once; the server catches up, and a refusal puts the old row back
     const before = terms;
@@ -121,7 +126,7 @@ export function GlossaryTab({ docId }: { docId: string }) {
   };
 
   const batch = async (
-    change: { status: string } | { scope: 'global' } | { scope: 'doc'; doc_id: string } | { delete: true },
+    change: { status: string } | { scope: 'global' } | { scope: 'doc' | 'course'; doc_id: string } | { delete: true },
     done: string,
   ) => {
     const ids = [...picked];
@@ -307,6 +312,17 @@ export function GlossaryTab({ docId }: { docId: string }) {
               <button type="button" className="term-chip" disabled={busy} onClick={() => void batch({ status: 'rejected' }, '已拒绝')}>
                 拒绝
               </button>
+              {courseId && (
+                <button
+                  type="button"
+                  className="term-chip"
+                  disabled={busy}
+                  title={`「${courseName}」的每一份讲义都会使用`}
+                  onClick={() => void batch({ scope: 'course', doc_id: docId }, '已设为课程共用')}
+                >
+                  课程共用
+                </button>
+              )}
               <button type="button" className="term-chip" disabled={busy} title="所有文档都会使用" onClick={() => void batch({ scope: 'global' }, '已设为全局')}>
                 设为全局
               </button>
@@ -334,7 +350,8 @@ export function GlossaryTab({ docId }: { docId: string }) {
         )}
         {terms.length > 0 && shown.length === 0 && <div className="empty-hint">没有匹配「{filter.trim()}」的术语</div>}
         {shown.map((t) => {
-          const global = t.scope === 'global' || t.doc_id === null;
+          const shared = t.scope === 'course';
+          const global = !shared && (t.scope === 'global' || t.doc_id === null);
           return (
             <div key={t.id} className={`term-card is-${t.status}${picked.has(t.id) ? ' is-picked' : ''}`}>
               <input type="checkbox" className="term-pick" checked={picked.has(t.id)} onChange={() => togglePick(t.id)} aria-label={`选中 ${t.src_term}`} />
@@ -375,6 +392,17 @@ export function GlossaryTab({ docId }: { docId: string }) {
                   }}
                 />
                 <span className="term-origin">{ORIGIN[t.origin ?? 'manual'] ?? t.origin}</span>
+                {courseId && (
+                  <button
+                    type="button"
+                    className={`term-chip ${shared ? 'on' : ''}`}
+                    aria-pressed={shared}
+                    title={shared ? '课程共用：这门课的每一份讲义都会使用（点击改为仅本文档）' : '点击设为课程共用：这门课的每一份讲义都会使用'}
+                    onClick={() => void patch(t.id, { scope: shared ? 'doc' : 'course', doc_id: docId })}
+                  >
+                    课程
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`term-chip ${global ? 'on' : ''}`}

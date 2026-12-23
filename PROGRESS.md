@@ -765,6 +765,18 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - 「接住文字」卡片去掉了左侧彩色竖条。
 - 测试：`test_review.py`（12 项）、`tools/e2e/review.js`（27 项，需要一个替身模型）。
 
+### M75 课程：文件夹导入、跨讲义搜索和提问、课程术语、按周导出、PPT + v1.23.0（2026-12-23）✅
+
+- `courses` 表；`documents` 加 `course_id / week / file_hash`，`glossary` 加 `course_id`（`doc_id` 为空、`course_id` 有值 = 课程共用）。所有按文档取术语的查询都走 `services/glossary_scope.py`（`FOR_DOC` 要传两次文档编号，`RANK` 是范围小的优先）。
+- 周数 `services/courses.py` 的 `guess_week`：路径里最靠里的那个算数；Lecture N 不当作周数。
+- 批量导入逐份进行（`stores/library.ts` 的 `importFiles`），`dedupe` 按原文件的 SHA-256 判断；批量导入的文档不写 `last_opened_at`，不会顶掉「上次读到」，也不进复习。
+- 搜索 `services/textsearch.py`：文档内和跨文档共用同一套匹配；整句找不到时退到「同一段里包含全部词」。
+- 提问 `services/course_chat.py`：第一次调用把问题变成检索词（讲义多半是英文，问题是中文），再在全部讲义里数出现位置，第二次调用据此回答，引用写成 `[2 p5]`，由 `Markdown.tsx` 的 `DocRefs` 变成按钮。
+- 导出 `services/course_export.py`；链接形如 `/?doc=12&page=3`，`App.tsx` 启动时处理。
+- PPT：Windows 上走 PowerPoint / WPS 演示的 COM。PowerPoint 整个桌面只有一个实例，原本没开着才会让它退出。**这一段没有在真机上跑过**。都没有时用 `services/pptx_simple.py`。
+- 打开到指定位置：`stores/view.ts` 的 `openAt` + `useKeepPlace`；`goTo` 会让那一段亮起来，小页也会过去站着。
+- 测试：`test_courses.py`（19 项）、`tools/e2e/courses.js`（22 项）。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）
