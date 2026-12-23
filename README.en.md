@@ -63,23 +63,27 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - Formulas in answers are rendered with KaTeX; supports DeepSeek V4 thinking mode, with the reasoning available to expand
 
 **Desktop pet edition (小页)**
-- A second interface for the same app: the reading assistant becomes a small pet that sits on the bottom edge of the window and opens a chat bubble when clicked. It wanders, can be dragged around, and pops up when you ask about selected text
+- A second interface for the same app: the reading assistant becomes a small pet that opens a chat bubble when clicked and pops up when you ask about selected text
+- **It lives on the page**: put it on the top edge of a page, a figure or a table and it stands there, rides along when you scroll, and falls when its perch goes out of sight. It also climbs up by itself where it covers no text, and makes room when you select something next to it (can be turned off)
+- **Hand it text**: drag a selection onto it and choose: explain, translate, read out, or keep as a note
+- **It reads to you**: the original or the translation, passage by passage, with the voices of your computer; the passage is marked and the pet stands beside it. Speed and voice can be changed. It asks before using online voices
+- **A soft body**: it bends, squashes and wobbles when thrown, landing or walking, your own animated pictures too. The default 小页 follows the pointer with its eyes, blinks, has expressions, comes in six papers and carries the page you are reading on its belly
 - Change its look with an image URL (GIFs work) or a local file; backgrounds are removed on import, frame by frame for animations. Walking, thinking, talking, listening and sleeping can each have their own picture
 - Physics: pick it up and it swings like a pendulum; fling it and it spins and tumbles; a hard landing leaves it seeing stars. Gravity can be Earth, Moon or feather (each effect can be turned off)
 - It has moods and does things on its own (hops, spins, somersaults, stretches); rub the pointer over it and hearts come out
 - Study companion: focus timer (15 / 25 / 45 minutes), pages read today, a seven-day chart, a daily goal ring and a streak; translation progress over its head
-- **Play** (top of the right-click menu):
-  - Treats and bond: reading a page, meeting the day's goal and finishing a focus round earn treats; feeding raises the bond through 6 levels, each unlocking a charm worn over its head (sprout, star, bow, crown, halo)
+- **Play** (right-click → 玩一会):
+  - Treats and bond: reading a page, meeting the day's goal and finishing a focus round earn treats; feeding raises the bond through 15 levels, each unlocking a charm (sprout, star, bow, crown, halo, glasses, headphones…)
   - Ball: throw a ball around the window and it runs over to kick it back
   - Rock–paper–scissors, and a fortune for the day
-  - Glossary quiz: five multiple-choice questions from the document's own glossary, with no AI calls
+  - Glossary quiz: five multiple-choice questions from the document's own glossary, with no AI calls; for a missed term it takes you to where it stands in the text
 - After you stay on a page for a few seconds, it offers to explain the formulas, tables or long passages it sees there (can be turned off)
 - The default look is 小页, a folded sheet of paper drawn for this project
 - Its notebook: 24 bookmarks to find (a focus round or the day's goal turns one up; each has a small fact on its back) and a diary of what you read. It reads along while you focus, leads a one-minute eye break, plays matching pairs with the document's glossary, asks missed terms again first, and dresses up on festivals. 15 bond levels. All of it stays in this browser
 
-![Desktop pet: glossary quiz and fortune of the day](docs/img/pet.png)
+![Desktop pet: reading aloud, catching a selection, the right-click menu](docs/img/pet.png)
 
-![Desktop pet: bookmarks, diary, reading along](docs/img/pet-album.webp)
+![Desktop pet: bookmarks, diary, bond and charms](docs/img/pet-album.webp)
 
 **Other**
 - Works with DeepSeek, OpenAI, Qwen, Kimi and any OpenAI-compatible endpoint (Ollama, LM Studio, self-hosted servers). Settings can fetch the model list so you can pick one

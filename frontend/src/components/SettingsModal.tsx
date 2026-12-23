@@ -893,7 +893,7 @@ function PetPhysicsSettings() {
           </select>
         </label>
       </div>
-      <p className="fieldset-hint">弹跳和惯性都关掉就是最早的样子：松手后直接落回底边。右键小页的「物理效果」可以一起开关；拎着它猛摇，它会晕。</p>
+      <p className="fieldset-hint">弹跳和惯性都关掉就是最早的样子：松手后直接落回底边。右键小页 → 更多，也能开关这些，还能关掉「爬到书页上」；拎着它猛摇，它会晕。</p>
     </fieldset>
   );
 }

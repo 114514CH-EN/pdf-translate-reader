@@ -184,10 +184,12 @@ export function SelectionToolbar() {
     document.addEventListener('mouseup', onUp);
     document.addEventListener('keyup', onKey);
     document.addEventListener('scroll', onScroll, true);
+    document.addEventListener('dragstart', close); // the text is being dragged somewhere (to the pet)
     return () => {
       document.removeEventListener('mouseup', onUp);
       document.removeEventListener('keyup', onKey);
       document.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('dragstart', close);
     };
   }, [close, setActiveHl]);
 

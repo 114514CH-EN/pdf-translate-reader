@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { api } from '../api/client';
 import { Icon } from '../components/Icon';
 import { answered, dayName, daysKnown, diaryText, MARKS, type Album } from './album';
-import { dayOf } from './companion';
+import { dayOf, goalOf, weekOf, type Stats } from './companion';
 import { festivalOf } from './festival';
 import { MarkArt } from './MarkArt';
 import type { ActName } from './moods';
@@ -55,6 +55,9 @@ interface Props {
   perform: (act: ActName) => void;
   /** an eye break was done to the end; true when it earned today's treat */
   onRested: () => boolean;
+  /** go to where a term stands in the document */
+  onShowTerm: (t: QuizTerm) => void;
+  stats: Stats;
   onClose: () => void;
   /** the pet reacts: happy (hearts + hop), impressed (stars), or sulky */
   react: (how: 'happy' | 'wow' | 'sad') => void;
@@ -252,7 +255,7 @@ function Rps({ bond, onBond, react }: Pick<Props, 'bond' | 'onBond' | 'react'>) 
   );
 }
 
-function Quiz({ bond, album, docId, onBond, onAlbum, react }: Pick<Props, 'bond' | 'album' | 'docId' | 'onBond' | 'onAlbum' | 'react'>) {
+function Quiz({ bond, album, docId, onBond, onAlbum, onShowTerm, react }: Pick<Props, 'bond' | 'album' | 'docId' | 'onBond' | 'onAlbum' | 'onShowTerm' | 'react'>) {
   const [cards, setCards] = useState<QuizCard[] | null>(null);
   const [state, setState] = useState<'loading' | 'few' | 'error' | 'ready'>('loading');
   const [have, setHave] = useState(0);
@@ -322,7 +325,12 @@ function Quiz({ bond, album, docId, onBond, onAlbum, react }: Pick<Props, 'bond'
               {missed.map((t) => (
                 <div key={t.src}>
                   <dt>{t.src}</dt>
-                  <dd>{t.tgt}</dd>
+                  <dd>
+                    {t.tgt}
+                    <button type="button" className="pet-show-term" title="翻到文中出现它的地方" onClick={() => onShowTerm(t)}>
+                      带我去看
+                    </button>
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -633,11 +641,29 @@ function MarksCard({ album }: Pick<Props, 'album'>) {
   );
 }
 
-function DiaryCard({ album }: Pick<Props, 'album'>) {
+/** the last seven days, pages a day */
+function Week({ stats }: Pick<Props, 'stats'>) {
+  const week = weekOf(stats);
+  const goal = goalOf(stats);
+  const top = Math.max(goal, ...week.map((d) => d.pages));
+  return (
+    <div className="pet-week-bars" role="img" aria-label={`最近七天读的页数：${week.map((d) => d.pages).join('、')}`}>
+      {week.map((d) => (
+        <span key={d.day} className={`pet-week-day ${d.today ? 'is-today' : ''}`} title={`${d.day}：${d.pages} 页`}>
+          <i style={{ height: `${Math.max(d.pages > 0 ? 12 : 4, (d.pages / top) * 100)}%` }} className={d.pages >= goal ? 'is-met' : ''} />
+          <b>{d.label}</b>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function DiaryCard({ album, stats }: Pick<Props, 'album' | 'stats'>) {
   const today = dayOf(Date.now());
   const days = Object.keys(album.days).filter((d) => album.days[d].pages > 0).sort().reverse();
   return (
     <>
+      <Week stats={stats} />
       {days.length === 0 ? (
         <p className="pet-play-hint">还是空白的。读上几秒一页，我就开始写。</p>
       ) : (
@@ -754,7 +780,7 @@ export function PetPlay(props: Props) {
   return (
     <div
       ref={ref}
-      className={`pet-tip pet-play is-${mode}`}
+      className={`pet-tip pet-play pet-follow is-${mode}`}
       role="dialog"
       aria-label={TITLE[mode]}
       tabIndex={-1}

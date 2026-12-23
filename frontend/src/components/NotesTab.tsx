@@ -53,6 +53,10 @@ export function NotesTab({ docId }: { docId: string }) {
 
   useEffect(() => {
     void refresh();
+    // a note taken elsewhere (text handed to the pet)
+    const on = () => void refresh();
+    window.addEventListener('pdftr:notes-changed', on);
+    return () => window.removeEventListener('pdftr:notes-changed', on);
   }, [refresh]);
 
   const addNote = async () => {

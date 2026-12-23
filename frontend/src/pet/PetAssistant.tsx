@@ -7,44 +7,53 @@
  * 气泡关着时答完了会跳一跳提醒你；右键有菜单；可以设成安静或者藏到角落；
  * 在一页停留一会儿，看到公式 / 表格 / 大段文字时主动问要不要讲讲；
  * 专注时捧着书一起看，会找书签、写日记、带你歇眼睛，过节换装扮。
+ *
+ * 它住在书页里：能站在页面、插图、表格的上沿，跟着滚动走（usePerch.ts）；选中的文字
+ * 可以拖给它；它会把文档读出来，并站到正在读的那一段旁边（useAloud.ts）。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api/client';
 import { Icon } from '../components/Icon';
 import { Markdown } from '../components/Markdown';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
+import { useHighlightStore } from '../stores/highlights';
 import { useSettingsStore } from '../stores/settings';
 import { useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { AssistantMode, Block } from '../types';
 import {
   BREAK_MIN,
-  FOCUS_CHOICES,
   addFocus,
   addMinute,
   clock,
   dayOf,
   loadFocus,
-  GOAL_CHOICES,
-  goalOf,
-  weekOf,
   loadStats,
   recordPage,
   saveFocus,
   saveStats,
   startBreak,
   startFocus,
-  summary,
   type FocusState,
   type Stats,
 } from './companion';
 import { drawMark, earned, giveMark, greeting, loadAlbum, logDay, markOf, MARKS, readPage, saveAlbum, type Album } from './album';
 import { festivalOf } from './festival';
+import { blockEl, edgeOf, findLedges, freeSpot, under, type Edge, type Ledge } from './ledges';
 import { FestivalArt, LittleBook, MarkArt } from './MarkArt';
 import { ACT_MS, MOOD_NAME, moodOf, perform, trick, type ActName, type Mood } from './moods';
+import { TINTS, type BellyLine, type Face, type Hands } from './PageRig';
 import { PetBody, type PetBadge, type PetMood } from './PetBody';
+import { CatchCard, VoiceBar, type Caught } from './PetCards';
+import { PetMenu, type Presence } from './PetMenu';
+import type { Content } from './picture';
+import type { SoftBody } from './soft';
+import { useAloud, type AloudEnd } from './useAloud';
+import { usePerch } from './usePerch';
+import { LANGUAGE } from './voice';
 import {
-  DEFAULT_APPEARANCE,
+  PAGE_URL,
   PET_SIZE_MAX,
   PET_SIZE_MIN,
   POSE_SLOTS,
@@ -52,8 +61,11 @@ import {
   looksLikeImageUrl,
   saveAppearance,
   uploadedUrl,
+  wearBuiltin,
+  wearMine,
   type Appearance,
   type Facing,
+  type PaperTint,
   type PoseSlot,
 } from './appearance';
 import { PET_SUMMON_EVENT } from './mode';
@@ -69,6 +81,8 @@ const BUBBLE_MAX_W = 416;
 const POS_KEY = 'pdftr.pet.pos';
 const PRESENCE_KEY = 'pdftr.pet.presence';
 const TIPS_KEY = 'pdftr.pet.tips';
+const CLIMB_KEY = 'pdftr.pet.climb';
+const NEWS_KEY = 'pdftr.pet.news';
 
 /** no pointer / key / wheel for this long and the pet dozes off */
 const SLEEP_AFTER_MS = 3 * 60 * 1000;
@@ -77,9 +91,6 @@ const TIP_DWELL_MS = 8000;
 /** at least this long between two offers (grows each time one is turned down) */
 const TIP_COOLDOWN_MS = 150 * 1000;
 const TIP_SHOW_MS = 16000;
-
-/** normal: 走动、主动提示；quiet: 原地不动、不搭话；hidden: 缩在右下角，划词或点它才出来 */
-type Presence = 'normal' | 'quiet' | 'hidden';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -130,6 +141,9 @@ const DIZZY = ['晕……', '轻一点嘛', '哎哟！', '转、转起来了…�
 const SHAKEN = ['别、别摇啦……', '晕了晕了', '要吐了……'];
 const BUMPED = ['哎呀！', '谁撞我？', '呜哇——'];
 const PURR = ['嘿嘿', '好舒服～', '再摸摸', '(*ˊᗜˋ*)'];
+/** its perch has been scrolled away */
+const SLIPPED = ['哎——', '抓不住了！', '等等我——', '哇啊啊'];
+const SEATED = ['这儿视野不错', '站稳了', '我就待这儿啦'];
 /** minutes of reading before it suggests a break */
 const BREAK_AFTER_MIN = 45;
 
@@ -224,6 +238,9 @@ export function PetAssistant() {
     readStore<Presence>(PRESENCE_KEY, (r) => (r === 'quiet' || r === 'hidden' || r === 'normal' ? r : undefined), 'normal'),
   );
   const presenceRef = useRef(presence);
+  const [climbs, setClimbsState] = useState(() => readStore(CLIMB_KEY, (r) => (r === 'off' ? false : r === 'on' ? true : undefined), true));
+  const climbsRef = useRef(climbs);
+  climbsRef.current = climbs;
   const [focus, setFocusState] = useState<FocusState | null>(() => loadFocus());
   const focusRef = useRef(focus);
   focusRef.current = focus;
@@ -235,7 +252,7 @@ export function PetAssistant() {
   const [listening, setListening] = useState(false);
   const [typing, setTyping] = useState(false);
   const [unread, setUnread] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState(false);
   const [tip, setTip] = useState<Tip | null>(null);
   const [settling, setSettling] = useState(false);
   /** thrown / falling under the physics simulation (see physics.ts) */
@@ -271,18 +288,46 @@ export function PetAssistant() {
     foundTimer.current = window.setTimeout(() => setFound(null), 4200);
   }, []);
   useEffect(() => () => window.clearTimeout(foundTimer.current), []);
+  // ---- its face and its body ----
+  /** a passing feeling; without one the face follows the mood */
+  const [feeling, setFeeling] = useState<Face | null>(null);
+  const feelTimer = useRef(0);
+  const feel = useCallback((f: Face, ms = 2400) => {
+    window.clearTimeout(feelTimer.current);
+    setFeeling(f);
+    feelTimer.current = window.setTimeout(() => setFeeling(null), ms);
+  }, []);
+  const [waving, setWaving] = useState(false);
+  const waveTimer = useRef(0);
+  const wave = useCallback((ms = 3200) => {
+    window.clearTimeout(waveTimer.current);
+    setWaving(true);
+    waveTimer.current = window.setTimeout(() => setWaving(false), ms);
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(feelTimer.current);
+      window.clearTimeout(waveTimer.current);
+    },
+    [],
+  );
   /** little effects over its head: hearts when stroked, stars when it hits something hard */
   const [fx, setFx] = useState<{ kind: 'hearts' | 'stars' | 'fest'; n: number } | null>(null);
   const fxTimer = useRef(0);
-  const burst = useCallback((kind: 'hearts' | 'stars' | 'fest', ms = 1500) => {
+  const burst = useCallback((kind: 'hearts' | 'stars' | 'fest', ms = 1500, face?: Face) => {
     window.clearTimeout(fxTimer.current);
+    feel(face ?? (kind === 'stars' ? 'excited' : 'happy'), ms + 900);
     setFx((f) => ({ kind, n: (f?.n ?? 0) + 1 }));
     fxTimer.current = window.setTimeout(() => setFx(null), ms);
-  }, []);
+  }, [feel]);
   useEffect(() => () => {
     window.clearTimeout(sayTimer.current);
     window.clearTimeout(fxTimer.current);
   }, []);
+  const softRef = useRef<SoftBody | null>(null);
+  const hatRef = useRef<HTMLSpanElement>(null);
+  /** which part of its box it fills: a cut-out often floats in a wide margin */
+  const [content, setContent] = useState<Content>({ left: 0, top: 0, right: 1, bottom: 1 });
   /** landing squash: alternates a/b so the animation restarts on every bounce */
   const [landing, setLanding] = useState<'' | 'a' | 'b'>('');
   const [hitSide, setHitSide] = useState<'floor' | 'wall'>('floor');
@@ -308,8 +353,13 @@ export function PetAssistant() {
   }, []);
 
   const size = appearance.size;
+  const builtin = appearance.kind === 'builtin';
   // handlers and effects read the current edge length through a ref
   const sizeRef = useRef(size);
+  /** how high it stands, from its feet to the top of its head */
+  const tall = Math.max(24, size * (content.bottom - content.top));
+  const tallRef = useRef(tall);
+  tallRef.current = tall;
   useEffect(() => {
     sizeRef.current = size;
   }, [size]);
@@ -318,11 +368,6 @@ export function PetAssistant() {
   const poseFileRef = useRef<HTMLInputElement>(null);
   const poseTarget = useRef<PoseSlot | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  /** measured when it opens: it has to end above the bottom of the window */
-  const [menuH, setMenuH] = useState(560);
-  useLayoutEffect(() => {
-    if (menu && menuRef.current) setMenuH(menuRef.current.offsetHeight);
-  }, [menu]);
   const hitRef = useRef<HTMLDivElement>(null);
 
   /** Keep the ref in step with the state synchronously — pointerup needs the final x. */
@@ -336,6 +381,8 @@ export function PetAssistant() {
    * re-render the whole assistant (chat history included) every frame. The state
    * catches up with `place` when the movement ends; renders in between read posRef.
    */
+  /** where it stood when the things over it were last rendered */
+  const hungAt = useRef({ x: 0, y: GROUND });
   const moveFast = useCallback((next: { x: number; y: number }, angle?: number | null) => {
     posRef.current = next;
     const el = rootRef.current;
@@ -344,6 +391,9 @@ export function PetAssistant() {
     el.style.bottom = `${next.y}px`;
     // null: the rotation is someone else's business (the pendulum while dragged)
     if (angle !== null) el.style.transform = angle ? `rotate(${angle.toFixed(1)}deg)` : '';
+    // its words and its open card go along; the next render puts them where they belong
+    const { x, y } = hungAt.current;
+    for (const f of Array.from(document.querySelectorAll<HTMLElement>('.pet-follow'))) f.style.translate = `${(next.x - x).toFixed(1)}px ${(y - next.y).toFixed(1)}px`;
   }, []);
   /** back to normal after a drag or a flight: no rotation, default pivot */
   const resetPose = useCallback(() => {
@@ -354,13 +404,45 @@ export function PetAssistant() {
     el.style.transformOrigin = '';
   }, []);
 
+  const throwRef = useRef<(vx: number, vy: number, angle?: number, spin?: number, past?: boolean) => void>(() => undefined);
+  const simRef = useRef(0); // requestAnimationFrame id of the running simulation
+  const squash = useCallback((power = 0.7) => {
+    softRef.current?.knock(power);
+    setHitSide('floor');
+    rootRef.current?.style.removeProperty('--hit');
+    setLanding((l) => (l === 'a' ? 'b' : 'a'));
+    window.setTimeout(() => setLanding(''), 320);
+  }, []);
+  /** showing a term or reading aloud: what it says then must not be talked over */
+  const onDuty = useRef(false);
+  // ---- standing on the page (pet/usePerch.ts) ----
+  const { perch, perched, leaping, leave, settle, leapOnto, leapDown, stroll } = usePerch({
+    posRef,
+    sizeRef,
+    tallRef,
+    simRef,
+    place,
+    moveFast,
+    setHeading,
+    setWalking,
+    setFlying,
+    land: squash,
+    fall: () => {
+      feel('startled', 1600);
+      if (Math.random() < 0.4 && presenceRef.current === 'normal' && !openRef.current && !onDuty.current) speak(pick(SLIPPED), 1500);
+      throwRef.current((Math.random() - 0.5) * 160, 60, 0, (Math.random() - 0.5) * 200, true);
+    },
+    floor: GROUND,
+  });
+
   // growing the pet near the right edge would push it off screen
   const lastSize = useRef(size);
   useEffect(() => {
     if (lastSize.current === size) return;
     lastSize.current = size;
+    if (perch.current) return; // it goes on standing where it is
     place({ x: Math.min(posRef.current.x, maxX()), y: GROUND });
-  }, [size, maxX, place]);
+  }, [size, maxX, perch, place]);
 
   const setPresence = useCallback(
     (p: Presence) => {
@@ -371,15 +453,22 @@ export function PetAssistant() {
       // the hidden pet lives in the corner; when it comes out it stands there
       if (p === 'hidden') {
         setOpen(false);
+        leave();
         place({ x: maxX(), y: GROUND });
       }
     },
-    [maxX, place, setOpen],
+    [leave, maxX, place, setOpen],
   );
   const setTipsOn = (on: boolean) => {
     setTipsOnState(on);
     writeStore(TIPS_KEY, on ? 'on' : 'off');
     if (!on) setTip(null);
+  };
+
+  const setClimbs = (on: boolean) => {
+    setClimbsState(on);
+    writeStore(CLIMB_KEY, on ? 'on' : 'off');
+    if (!on && perch.current) leapDown(posRef.current.x);
   };
 
   const applyAppearance = (next: Appearance) => {
@@ -481,9 +570,19 @@ export function PetAssistant() {
     }
   };
 
-  const resetAppearance = async () => {
-    applyAppearance({ ...DEFAULT_APPEARANCE, size: appearance.size });
+  /** 小页 and the reader's own pictures: changing over loses neither */
+  const wear = (own: boolean) => {
+    applyAppearance(own ? wearMine(appearance) : wearBuiltin(appearance));
+    feel('happy');
+  };
+  const [sureDrop, setSureDrop] = useState(false);
+  const dropMine = async () => {
+    setSureDrop(false);
+    const uploaded = (builtin ? appearance.mine?.kind : appearance.kind) === 'upload';
+    const { mine: _gone, ...rest } = wearBuiltin(appearance);
+    applyAppearance(rest);
     setUrlDraft('');
+    if (!uploaded) return;
     try {
       await fetch('/api/pet/avatar', { method: 'DELETE' });
     } catch {
@@ -496,8 +595,6 @@ export function PetAssistant() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ offX: number; offY: number; startX: number; startY: number; lastX: number; moved: boolean } | null>(null);
   const tracker = useRef(new VelocityTracker());
-  const throwRef = useRef<(vx: number, vy: number, angle?: number, spin?: number) => void>(() => undefined);
-  const simRef = useRef(0); // requestAnimationFrame id of the running simulation
   const stopSim = useCallback(() => {
     if (simRef.current) cancelAnimationFrame(simRef.current);
     simRef.current = 0;
@@ -514,13 +611,14 @@ export function PetAssistant() {
     const onResize = () => {
       setVw(window.innerWidth);
       setVh(window.innerHeight);
-      setMenu(null);
+      setMenu(false);
+      if (perch.current) return; // it moves with what it stands on
       const x = presenceRef.current === 'hidden' ? maxX() : Math.min(posRef.current.x, maxX());
       place({ x, y: Math.min(posRef.current.y, window.innerHeight - sizeRef.current - GROUND) });
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [place, maxX]);
+  }, [place, maxX, perch]);
 
   const wake = useCallback(() => {
     if (sleepRef.current) setSleep(null);
@@ -530,7 +628,7 @@ export function PetAssistant() {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    setMenu(null);
+    setMenu(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (simRef.current) {
       // caught in mid-air
@@ -587,6 +685,7 @@ export function PetAssistant() {
     if (!d) return;
     if (!d.moved && Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 3) {
       d.moved = true;
+      leave();
       setDragging(true);
       setWalking(false);
       setTip(null);
@@ -615,7 +714,7 @@ export function PetAssistant() {
         h.dir = dir;
         if (h.flips >= 6 && !h.dizzy) {
           h.dizzy = true; // shaken hard: it gets dizzy
-          burst('stars', 1800);
+          burst('stars', 1800, 'dizzy');
           if (!openRef.current) speak(SHAKEN[Math.floor(Math.random() * SHAKEN.length)], 2200);
         }
       }
@@ -669,14 +768,24 @@ export function PetAssistant() {
     resetPose();
     writeStore(POS_KEY, JSON.stringify({ ratio: limit > 0 ? posRef.current.x / limit : 0 }));
     if (posRef.current.y > GROUND + 2) {
+      const cx = posRef.current.x + sizeRef.current / 2;
+      const seen = climbsRef.current ? findLedges(GROUND, tallRef.current / 2).flatMap((l) => ((e) => (e ? [{ l, e }] : []))(edgeOf(l, GROUND, tallRef.current / 2))) : [];
+      const to = under(seen, cx, posRef.current.y);
       setDropping(true);
-      place({ x: posRef.current.x, y: GROUND });
-      window.setTimeout(() => setDropping(false), 520);
+      place({ x: posRef.current.x, y: to ? to.e.y : GROUND });
+      window.setTimeout(() => {
+        setDropping(false);
+        if (to) settle(to.l, (cx - to.e.left) / to.e.width, 'hand');
+      }, 520);
     }
   };
 
   /** let go: gravity, bounces, spin and the speed of the hand (physics.ts) */
-  const throwPet = (vx: number, vy: number, angle = 0, spin = 0) => {
+  const throwPet = (vx: number, vy: number, angle = 0, spin = 0, past = false) => {
+    leave();
+    // what it can land on: everything in sight, unless it has just slipped off (`past`)
+    const ledges = past || !climbsRef.current ? [] : findLedges(GROUND, tallRef.current / 2);
+    let on: Ledge | null = null;
     const el = rootRef.current;
     const body: Body = { x: posRef.current.x, y: posRef.current.y, vx, vy, a: angle, w: Math.max(-900, Math.min(900, spin)), t: 0 };
     if (body.y <= GROUND + 1 && Math.hypot(vx, vy) < 40 && Math.abs(angle) < 2) {
@@ -696,6 +805,11 @@ export function PetAssistant() {
     let flip: 'a' | 'b' = 'a';
     let dizzy = false;
     const frame = (now: number) => {
+      const edges: { l: Ledge; e: Edge }[] = [];
+      for (const l of ledges) {
+        const e = edgeOf(l, GROUND, tallRef.current / 2);
+        if (e) edges.push({ l, e });
+      }
       const world = {
         minX: 8,
         maxX: maxX(),
@@ -709,6 +823,9 @@ export function PetAssistant() {
       // small fixed steps: a fast fall never tunnels through the floor
       while (dt > 0) {
         const h = Math.min(dt, 1 / 120);
+        const below = under(edges, body.x + sizeRef.current / 2, body.y);
+        world.ground = below ? below.e.y : GROUND;
+        on = below?.l ?? null;
         const r = step(body, world, h, physicsRef.current);
         res = { landed: Math.max(res.landed, r.landed), wall: Math.max(res.wall, r.wall), ceiling: Math.max(res.ceiling, r.ceiling), done: r.done };
         dt -= h;
@@ -717,6 +834,7 @@ export function PetAssistant() {
       if (Math.abs(body.vx) > 60) setHeading(body.vx < 0 ? 'left' : 'right');
       const hit = Math.max(res.landed, res.ceiling);
       if (hit > 200 || res.wall > 260) {
+        softRef.current?.knock(Math.min(1, hit / 1500));
         // squash as hard as it hit: flat on the floor, thin against a wall
         flip = flip === 'a' ? 'b' : 'a';
         const power = Math.min(1, Math.max(hit, res.wall) / 1800);
@@ -727,7 +845,7 @@ export function PetAssistant() {
       if ((res.landed > 1500 || res.wall > 1100 || res.ceiling > 1300) && !dizzy) {
         // a really hard landing, a wall at full speed, a bump on the head: seeing stars
         dizzy = true;
-        burst('stars', 1800);
+        burst('stars', 1800, 'dizzy');
         speak(DIZZY[Math.floor(Math.random() * DIZZY.length)], 2200);
       }
       moveFast({ x: body.x, y: body.y }, body.a % 360);
@@ -736,7 +854,11 @@ export function PetAssistant() {
         place({ x: body.x, y: body.y });
         setFlying(false);
         window.setTimeout(() => setLanding(''), 320);
-        savePos();
+        const e = on && edgeOf(on, GROUND, tallRef.current / 2);
+        if (on && e && body.y > GROUND + 2) {
+          settle(on, (body.x + sizeRef.current / 2 - e.left) / e.width, 'hand');
+          if (!openRef.current && presenceRef.current === 'normal' && Math.random() < 0.5) speak(pick(SEATED), 1900);
+        } else savePos();
         // whatever way up it ended, it gets back on its feet (the short way round, with a wobble)
         const rest = upright(body.a);
         if (el && Math.abs(body.a - rest) > 1.5) {
@@ -760,10 +882,31 @@ export function PetAssistant() {
     writeStore(POS_KEY, JSON.stringify({ ratio: limit > 0 ? posRef.current.x / limit : 0 }));
   };
 
-  // ---- wandering along the bottom edge ----
+  // ---- wandering: along the bottom edge, and up onto the page where it covers no text ----
   const wander = useCallback(() => {
     const limit = maxX();
     const from = posRef.current.x;
+    const nimble = climbsRef.current && (physicsRef.current.bounce || physicsRef.current.inertia);
+    const on = perch.current;
+    if (on) {
+      if (on.by === 'duty') return;
+      // where the reader put it, it stays; where it climbed by itself, it gets bored one day
+      if (on.by === 'hand' || Math.random() < 0.6) {
+        stroll();
+        return;
+      }
+    }
+    if (nimble && Math.random() < (on ? 0.5 : 0.38)) {
+      const spot = freeSpot(sizeRef.current, tallRef.current, GROUND, posRef.current);
+      if (spot) {
+        leapOnto(spot.ledge, spot.f, 'self');
+        return;
+      }
+    }
+    if (on) {
+      leapDown(clamp(from + (Math.random() - 0.5) * 260, 14, limit));
+      return;
+    }
     let to = 14 + Math.random() * Math.max(0, limit - 14);
     if (Math.abs(to - from) < 70) {
       to = from < limit / 2 ? Math.min(limit, from + 130 + Math.random() * 170) : Math.max(14, from - 130 - Math.random() * 170);
@@ -772,12 +915,20 @@ export function PetAssistant() {
     setWalking(true);
     place({ x: to, y: GROUND });
     window.setTimeout(() => setWalking(false), 2450);
-  }, [place, maxX]);
+  }, [place, maxX, perch, stroll, leapOnto, leapDown]);
 
   const quietFocus = focusPhase === 'focus';
   const [play, setPlay] = useState<PlayMode | null>(null);
   const [ballOut, setBallOut] = useState(false);
-  const canWander = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !play && !ballOut;
+  /** text being dragged: it holds out its hands */
+  const [offered, setOffered] = useState<Caught | null>(null);
+  /** text it has caught */
+  const [caught, setCaught] = useState<Caught | null>(null);
+  /** showing something on the page: which way it points */
+  const [guiding, setGuiding] = useState(false);
+  const [aloudOn, setAloudOn] = useState(false);
+  const occupied = !!offered || !!caught || guiding || aloudOn;
+  const canWander = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !play && !ballOut && !occupied;
   useEffect(() => {
     if (!canWander) return;
     let timer = 0;
@@ -840,6 +991,42 @@ export function PetAssistant() {
     return () => window.removeEventListener('pointermove', onMove);
   }, [speak, wake]);
 
+  // ---- the wheel over the pet scrolls what is behind it ----
+  // It rides along with the page, so it often ends up under the pointer in the middle of a
+  // scroll. The first step is handed on; for the rest of the gesture the pointer goes through it.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    let timer = 0;
+    const back = () => {
+      el.style.pointerEvents = '';
+      window.removeEventListener('wheel', later, true);
+    };
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(back, 260);
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || dragRef.current) return;
+      el.style.pointerEvents = 'none';
+      window.addEventListener('wheel', later, { capture: true, passive: true });
+      later();
+      const behind = document.elementFromPoint(e.clientX, e.clientY);
+      const pane = behind?.closest<HTMLElement>('.pdf-pane, .translation-pane');
+      if (!behind || !pane) return;
+      const { deltaX, deltaY, deltaMode, clientX, clientY } = e;
+      // 翻页 listens to the wheel itself; elsewhere an event made here scrolls nothing
+      if (pane.closest('.is-paged')) behind.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY, deltaMode, clientX, clientY, bubbles: true, cancelable: true }));
+      else pane.scrollBy({ left: deltaX, top: deltaMode === 1 ? deltaY * 33 : deltaY });
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      back();
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
   // ---- stroking: rub the pointer back and forth over it (no button pressed) ----
   const stroke = useRef({ x: 0, dir: 0, flips: 0, t0: 0, cool: 0 });
   const knock = useRef({ x: 0, y: 0, t: 0, cool: 0 });
@@ -882,12 +1069,10 @@ export function PetAssistant() {
     if (!finished || (job && job.id === prev.id && job.status !== 'done')) return;
     if (presenceRef.current === 'hidden' || openRef.current) return;
     wake();
-    setHitSide('floor');
-    setLanding((l) => (l === 'a' ? 'b' : 'a')); // a little hop-squash
-    window.setTimeout(() => setLanding(''), 320);
+    squash();
     cheeredAt.current = Date.now();
     if (presenceRef.current === 'normal') speak('翻译好了，可以看啦 ✓');
-  }, [job, speak, wake]);
+  }, [job, speak, squash, wake]);
 
   // ---- a long stretch of reading: suggest a break (part of 主动提示) ----
   const readingSince = useRef(Date.now());
@@ -932,12 +1117,7 @@ export function PetAssistant() {
     saveBond(next);
   }, []);
   const earn = useCallback((add: { xp?: number; treats?: number }) => putBond(gain(today(bondRef.current), add)), [putBond]);
-  const hop = useCallback(() => {
-    setHitSide('floor');
-    rootRef.current?.style.removeProperty('--hit');
-    setLanding((l) => (l === 'a' ? 'b' : 'a'));
-    window.setTimeout(() => setLanding(''), 320);
-  }, []);
+  const hop = squash;
   const beginFocus = useCallback(
     (minutes: number) => {
       setFocus(startFocus(minutes));
@@ -1055,6 +1235,7 @@ export function PetAssistant() {
       const text = greeting(albumRef.current, now, fest?.main ? fest.hello : undefined);
       putAlbum({ ...albumRef.current, hello: today });
       if (fest && albumRef.current.dress) burst('fest');
+      wave();
       speak(text, 6000);
     };
     const first = window.setTimeout(hello, 2600);
@@ -1063,7 +1244,24 @@ export function PetAssistant() {
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, [burst, putAlbum, speak]);
+  }, [burst, putAlbum, speak, wave]);
+  // once: what it has learnt, or nobody would think of trying
+  useEffect(() => {
+    if (readStore(NEWS_KEY, (r) => r === '1' || undefined, false)) return;
+    let tries = 0;
+    const tell = () => {
+      tries += 1;
+      if (tries > 40) window.clearInterval(timer);
+      if (!tipsOnRef.current || presenceRef.current !== 'normal' || openRef.current || sleepRef.current || focusRef.current || document.hidden) return;
+      if (!useDocStore.getState().activeId || Date.now() - lastActivity.current > 30_000) return;
+      window.clearInterval(timer);
+      writeStore(NEWS_KEY, '1');
+      wave();
+      speak('把我拎到页面或插图上试试，我能站住了。选中的文字也可以拖给我', 9000);
+    };
+    const timer = window.setInterval(tell, 15_000);
+    return () => window.clearInterval(timer);
+  }, [speak, wave]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (!useDocStore.getState().activeId || document.hidden) return;
@@ -1092,6 +1290,10 @@ export function PetAssistant() {
     [],
   );
   const [moodNow, setMoodNow] = useState<Mood>('calm');
+  useEffect(() => {
+    const timer = window.setInterval(() => !document.hidden && setMoodNow(currentMood()), 12_000);
+    return () => window.clearInterval(timer);
+  }, [currentMood]);
   const express = useCallback(
     (asked: boolean) => {
       const mood = currentMood();
@@ -1206,7 +1408,7 @@ export function PetAssistant() {
   const ballRef = useRef<BallHandle>(null);
   const kicks = useRef(0);
   const chaseTimers = useRef<number[]>([]);
-  const canChase = placed && !open && !dragging && !dropping && !flying && !menu && presence === 'normal' && !sleep && !quietFocus && !play;
+  const canChase = placed && !open && !dragging && !dropping && !flying && !menu && presence === 'normal' && !sleep && !quietFocus && !play && !occupied;
   const canChaseRef = useRef(canChase);
   canChaseRef.current = canChase;
   const stopChase = useCallback(() => {
@@ -1226,6 +1428,11 @@ export function PetAssistant() {
       }
       const go = window.setTimeout(() => {
         if (!canChaseRef.current || !ballRef.current?.resting()) return;
+        if (perch.current) {
+          const at = clamp(ballRef.current.x() + (posRef.current.x < ballRef.current.x() ? -sizeRef.current - 30 : 40), 8, maxX());
+          leapDown(at); // free again when it has landed, and then it goes for the ball
+          return;
+        }
         const size = sizeRef.current;
         const from = posRef.current.x;
         const centre = bx + BALL / 2;
@@ -1255,7 +1462,7 @@ export function PetAssistant() {
       }, 420);
       chaseTimers.current.push(go);
     },
-    [emoteNow, hop, maxX, place, speak, stopChase],
+    [emoteNow, hop, leapDown, maxX, perch, place, speak, stopChase],
   );
   useEffect(() => stopChase, [stopChase]);
   // free again (menu closed, woke up…) with the ball lying there: go and get it
@@ -1279,7 +1486,7 @@ export function PetAssistant() {
   useEffect(() => {
     pageAt.current = Date.now();
   }, [docId, currentPage]);
-  const canExpress = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !walking && play !== 'rest';
+  const canExpress = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !walking && play !== 'rest' && !occupied;
   const canExpressRef = useRef(canExpress);
   canExpressRef.current = canExpress;
   useEffect(() => {
@@ -1398,7 +1605,7 @@ export function PetAssistant() {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (useViewStore.getState().settingsOpen) return;
       if (menu) {
-        setMenu(null);
+        setMenu(false);
         hitRef.current?.focus();
         e.preventDefault();
         return;
@@ -1421,18 +1628,17 @@ export function PetAssistant() {
   }, [menu, tip, picking, setOpen]);
 
   // ---- right-click menu ----
-  const openMenu = (x: number, y: number) => {
+  const openMenu = () => {
     setTip(null);
     setMoodNow(currentMood());
-    setMenu({ x, y });
+    setMenu(true);
   };
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('.pet-menu-item:not(:disabled)')?.focus();
     const onDown = (e: PointerEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
     };
-    const onScroll = () => setMenu(null);
+    const onScroll = () => setMenu(false);
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('wheel', onScroll, { passive: true });
     window.addEventListener('blur', onScroll);
@@ -1489,8 +1695,242 @@ export function PetAssistant() {
     setTip(null);
   };
 
+  // ---- showing something on the page: it goes there itself, the block lights up ----
+  const guideTimer = useRef(0);
+  /** Stand by a block of text. In the other pane when both are open: it must not stand on what is being read. */
+  const standBy = useCallback(
+    (id: string, pane: 'src' | 'tgt', by: 'show' | 'read'): boolean => {
+      if (presenceRef.current !== 'normal' || !climbsRef.current || dragRef.current) return false;
+      if (!(physicsRef.current.bounce || physicsRef.current.inertia)) return false;
+      const el = blockEl(id, by === 'read' ? (pane === 'src' ? 'tgt' : 'src') : pane);
+      if (!el) return false;
+      const ledge: Ledge = { el, kind: 'text', fx0: 0, fx1: 1, fy: 0 };
+      const e = edgeOf(ledge, GROUND, tallRef.current / 2);
+      if (!e) return false;
+      const cx = Math.max(e.x0 + sizeRef.current * 0.3, e.x1 - sizeRef.current * 0.42);
+      leapOnto(ledge, (cx - e.left) / e.width, 'duty', () => setHeading('left'));
+      return true;
+    },
+    [leapOnto],
+  );
+  /** Where a term stands in the document: go there, and say what it is. */
+  const showTerm = useCallback(
+    async (src: string, tgt: string) => {
+      if (!docId) return;
+      setPlay(null);
+      setTip(null);
+      wake();
+      try {
+        const { results } = await api.search(docId, src);
+        const hit = results.find((h) => h.field === 'src' && h.type === 'paragraph') ?? results[0];
+        if (!hit) {
+          speak(`正文里没找到「${src}」，它可能只在术语表里`, 4600);
+          return;
+        }
+        setGuiding(true);
+        onDuty.current = true;
+        const { jumpPage, flashBlock, panes } = useViewStore.getState();
+        const pane = panes === 'both' ? hit.field : panes;
+        jumpPage(hit.page_no, Math.max(0, hit.y - 0.3));
+        window.clearTimeout(guideTimer.current);
+        let tries = 0;
+        const go = () => {
+          tries += 1;
+          const el = blockEl(String(hit.block_id), pane);
+          if (!el && tries < 16) {
+            guideTimer.current = window.setTimeout(go, 160);
+            return;
+          }
+          flashBlock(String(hit.block_id));
+          standBy(String(hit.block_id), pane, 'show');
+          speak(`看，「${src}」在这儿，译作「${tgt}」`, 7000);
+          guideTimer.current = window.setTimeout(() => {
+            setGuiding(false);
+            if (perch.current?.by === 'duty') leapDown(clamp(posRef.current.x, 14, maxX()));
+          }, 9000);
+        };
+        guideTimer.current = window.setTimeout(go, 620);
+      } catch {
+        setGuiding(false);
+        speak('没查到，过一会儿再试', 3000);
+      }
+    },
+    [docId, leapDown, maxX, perch, speak, standBy, wake],
+  );
+  useEffect(() => () => window.clearTimeout(guideTimer.current), []);
+
+  // ---- reading aloud (pet/useAloud.ts) ----
+  const [voiceSetup, setVoiceSetup] = useState(false);
+  const standTimer = useRef(0);
+  const onAloudEnd = (e: AloudEnd) => {
+    window.clearTimeout(standTimer.current);
+    if (perch.current?.by === 'duty') leapDown(clamp(posRef.current.x, 14, maxX()));
+    if (e.why === 'done') {
+      feel('happy');
+      speak('读完啦', 2600);
+    } else if (e.why === 'error') speak('这个声音出了点问题，换一个试试', 4600);
+    else if (e.why === 'empty') speak(e.which === 'tgt' ? '这一页还没有译文，先翻译，或者让我读原文' : '这一页没有我能读的文字', 5200);
+    else if (e.why === 'no-voice') {
+      const name = LANGUAGE[e.lang] ?? '这种语言';
+      const last = lastAloud.current;
+      if (e.online)
+        setTip({
+          text: `电脑里没有装${name}语音。用浏览器的在线语音读吗？读的文字会发给浏览器厂商。`,
+          page: useViewStore.getState().currentPage,
+          run: () => {
+            voice.setPrefs({ ...voice.prefs, online: true });
+            last?.();
+          },
+        });
+      else speak(`电脑里没有装${name}语音，可以在系统设置的「语音」里添加`, 7000);
+    }
+  };
+  const voice = useAloud(docId ? String(docId) : null, {
+    end: onAloudEnd,
+    passage: (p, which) => {
+      if (!p.id) return;
+      const id = p.id;
+      const { panes, paged, mode, editMode } = useViewStore.getState();
+      const pane = panes === 'both' ? which : panes;
+      window.clearTimeout(standTimer.current);
+      let tries = 0;
+      const follow = () => {
+        tries += 1;
+        const el = blockEl(id, pane);
+        const box = el?.closest<HTMLElement>('.pdf-pane, .translation-pane');
+        const turned = paged && !editMode;
+        if (turned && mode !== 'page') useViewStore.getState().flashBlock(id); // the e-book turns to it
+        if (!el || !box) {
+          if (tries === 1) useViewStore.getState().requestPageNav(p.page);
+          if (tries < 12) standTimer.current = window.setTimeout(follow, 200);
+          return;
+        }
+        const r = el.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        if (turned) {
+          if (mode === 'page' && (r.bottom < b.top || r.top > b.bottom)) useViewStore.getState().requestPageNav(p.page);
+        } else if (r.top < b.top + tallRef.current * 0.9 || r.bottom > b.bottom - 60) {
+          // a third of the way down: what comes next can be seen too
+          box.scrollBy({ top: r.top - b.top - Math.min(b.height * 0.3, Math.max(90, b.height - r.height - 70)), behavior: 'smooth' });
+        }
+        standTimer.current = window.setTimeout(() => standBy(id, pane, 'read'), 520);
+      };
+      follow();
+    },
+  });
+  useEffect(() => () => window.clearTimeout(standTimer.current), []);
+  const lastAloud = useRef<(() => void) | null>(null);
+  const { aloud } = voice;
+  useEffect(() => {
+    setAloudOn(!!aloud);
+    onDuty.current = !!aloud;
+  }, [aloud]);
+  useEffect(() => {
+    if (!guiding && !aloudOn) onDuty.current = false;
+  }, [guiding, aloudOn]);
+  const startAloud = () => {
+    if (aloud) {
+      voice.stop();
+      return;
+    }
+    if (!docId) return;
+    wake();
+    setOpen(false);
+    setTip(null);
+    lastAloud.current = () => void voice.readFrom(String(docId), useViewStore.getState().currentPage);
+    lastAloud.current();
+  };
+
+  // ---- text handed over: select some, drag it here ----
+  useEffect(() => {
+    const onStart = (e: DragEvent) => {
+      const sel = window.getSelection();
+      const text = sel && !sel.isCollapsed ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+      const node = sel?.anchorNode;
+      const el = node instanceof Element ? node : node?.parentElement;
+      if (!text || !el?.closest('.pdf-pane, .translation-pane') || !(e.target instanceof Node)) return;
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+      const page = Number(el.closest<HTMLElement>('[data-page-no]')?.dataset.pageNo) || useViewStore.getState().currentPage;
+      setTip(null);
+      setSay(null);
+      setCaught(null);
+      setOpen(false);
+      setPlay(null);
+      wake();
+      setOffered({ text: text.slice(0, 3000), page });
+    };
+    const onEnd = () => setOffered(null);
+    document.addEventListener('dragstart', onStart);
+    document.addEventListener('dragend', onEnd);
+    return () => {
+      document.removeEventListener('dragstart', onStart);
+      document.removeEventListener('dragend', onEnd);
+    };
+  }, [setOpen, wake]);
+  useEffect(() => setCaught(null), [docId]);
+  useEffect(() => {
+    if (open || play || aloudOn) setCaught(null);
+  }, [open, play, aloudOn]);
+  const catchText = () => {
+    if (!offered) return;
+    window.getSelection()?.removeAllRanges();
+    setCaught(offered);
+    setOffered(null);
+    squash(0.8);
+    feel('happy', 1800);
+    emoteNow('接住了', 1300);
+  };
+  const askAbout = (label: string, askMode: AssistantMode) => {
+    if (!caught) return;
+    const { text, page } = caught;
+    setCaught(null);
+    setOpen(true);
+    void send(label, page, { mode: askMode, quote: text });
+  };
+  const noteDown = async () => {
+    if (!caught || !docId) return;
+    const { text, page } = caught;
+    setCaught(null);
+    try {
+      await api.createNote({ doc_id: String(docId), page_no: page, content: text });
+      window.dispatchEvent(new Event('pdftr:notes-changed'));
+      doAct('nod');
+      speak(`记在第 ${page} 页的笔记里了`, 2800);
+    } catch (e) {
+      toast(`添加笔记失败：${e instanceof Error ? e.message : String(e)}`, 'error');
+    }
+  };
+
+  // ---- small signs that it is paying attention ----
+  useEffect(
+    () =>
+      useHighlightStore.subscribe((now, was) => {
+        // one more than before in the same document, not a list that has just been loaded
+        if (now.items.length !== was.items.length + 1 || !was.items.length === !now.items.length) return;
+        if (canExpressRef.current) {
+          doAct('nod');
+          emoteNow('✎', 1400);
+        }
+      }),
+    [doAct, emoteNow],
+  );
+  // it climbed there by itself, and now someone wants to read or select right next to it: it makes room
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || perch.current?.by !== 'self' || dragRef.current) return;
+      if (!(e.target instanceof Element) || !e.target.closest('.pdf-pane, .translation-pane')) return;
+      const left = posRef.current.x;
+      const feet = window.innerHeight - posRef.current.y;
+      const near = 46;
+      if (e.clientX < left - near || e.clientX > left + sizeRef.current + near || e.clientY < feet - tallRef.current - near || e.clientY > feet + near) return;
+      leapDown(clamp(left + (e.clientX < left + sizeRef.current / 2 ? 150 : -150), 14, maxX()));
+    };
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [leapDown, maxX, perch]);
+
   // ---- hidden in the corner: it comes out whenever the bubble opens ----
-  const tucked = presence === 'hidden' && !open && !dragging && !menu;
+  const tucked = presence === 'hidden' && !open && !dragging && !menu && !offered && !caught && !aloud;
   const wasTucked = useRef(tucked);
   useEffect(() => {
     if (wasTucked.current === tucked) return;
@@ -1501,12 +1941,14 @@ export function PetAssistant() {
   }, [tucked]);
   const shown = tucked
     ? { x: maxX(), y: -Math.round(size * 0.48) }
-    : dragging || flying
+    : dragging || flying || perched
       ? posRef.current // moved directly in the DOM (moveFast): never render an older position over it
       : pos;
 
   const mood: PetMood = dragging || dropping || flying
     ? 'idle'
+    : voice.sounding
+      ? 'talk'
     : streaming
       ? streamingText
         ? 'talk'
@@ -1515,7 +1957,7 @@ export function PetAssistant() {
         ? 'sleep'
         : walking
           ? 'walk'
-          : listening || typing
+          : listening || typing || offered
             ? 'listen'
             : 'idle';
 
@@ -1523,13 +1965,24 @@ export function PetAssistant() {
   const flip = faces !== 'front' && heading !== faces;
   const poseSrc = mood !== 'idle' ? appearance.poses[mood as PoseSlot] : undefined;
   const preload = Object.values(appearance.poses).filter((u): u is string => !!u);
+  const held = dragging || (flying && !landing && !leaping);
+  const face: Face = feeling ?? (leaping ? 'excited' : moodNow === 'sleepy' || moodNow === 'bored' || moodNow === 'curious' ? moodNow : 'calm');
+  const page = useTranslationStore((s) => s.pages[currentPage]);
+  const lines = useMemo<BellyLine[]>(() => {
+    const kind = { heading: 'h', formula: 'f', image: 'i', table: 'i', paragraph: 'p', list: 'p', code: 'p' } as const;
+    const seen = (page?.blocks ?? []).filter((b) => (b.text?.length ?? 0) > 3 || b.type === 'image' || b.type === 'table').slice(0, 3);
+    return seen.length ? seen.map((b) => kind[b.type] ?? 'p') : ['h', 'p', 'p'];
+  }, [page]);
   const badge: PetBadge = open ? null : notConfigured ? 'alert' : unread ? 'unread' : null;
 
   // ---- bubble geometry: above the pet, nudged back inside the window ----
   const bubbleW = Math.min(BUBBLE_MAX_W, Math.max(260, vw - 24));
   const bubbleLeft = clamp(pos.x + size / 2 - bubbleW / 2, 10, Math.max(10, vw - bubbleW - 10));
-  const bubbleBottom = clamp(pos.y + size + 12, 14, Math.max(14, vh - 200));
-  const bubbleMaxH = Math.max(150, Math.min(460, vh - bubbleBottom - 20));
+  // standing high up on a page there is more room under its feet than over its head
+  const overHead = vh - (pos.y + tall);
+  const bubbleUnder = overHead < 330 && pos.y > overHead + 40;
+  const bubbleBottom = clamp(pos.y + tall + 12, 14, Math.max(14, vh - 200));
+  const bubbleMaxH = bubbleUnder ? Math.min(460, pos.y - 26) : Math.max(150, Math.min(460, vh - bubbleBottom - 20));
   const tailX = clamp(pos.x + size / 2 - bubbleLeft, 18, bubbleW - 18);
 
   const tipW = Math.min(250, vw - 20);
@@ -1544,19 +1997,37 @@ export function PetAssistant() {
         ? { kind: 'job', text: `翻译 ${Math.min(99, Math.floor((job.done / job.total) * 100))}%` }
         : null;
 
-  const MENU_W = 200;
+  const MENU_W = Math.min(276, vw - 16);
   const playW = Math.min(play === 'marks' || play === 'diary' || play === 'bond' ? 300 : 264, vw - 20);
   const playLeft = clamp(shown.x + size / 2 - playW / 2, 10, Math.max(10, vw - playW - 10));
-  const bondLv = levelOf(bond.xp);
   const festival = album.dress ? festivalOf() : null;
+  /** 小页 has a face one knows the place of: glasses and headphones go where they belong */
+  const onFace = builtin && !festival && !poseSrc && (bond.charm === 'glasses' || bond.charm === 'phones');
   // what is over its head comes first, words above that: the pill, or its hat
-  const hat = festival ? size * 0.17 + 5 : bond.charm !== 'none' ? size * 0.13 + 3 : 0;
-  const tipBottom = clamp(shown.y + size + (pill ? 30 : 10) + hat, 14, Math.max(14, vh - 120));
-  const reading = quietFocus && !dragging && !dropping && !flying && !tucked && !sleep;
+  const hat = festival ? size * 0.17 + 5 : onFace ? 2 : bond.charm !== 'none' ? size * 0.13 + 3 : 0;
+  const tipBottom = clamp(shown.y + tall + (pill ? 30 : 10) + hat, 14, Math.max(14, vh - 120));
+  /** a card over its head, or under its feet when there is no room for one that high */
+  const roomOver = vh - (shown.y + tall + (pill ? 30 : 10) + hat);
+  const cardAt = (need: number): React.CSSProperties =>
+    roomOver < need && shown.y > roomOver
+      ? { top: vh - shown.y + 10, maxHeight: shown.y - 20 }
+      : { bottom: tipBottom, maxHeight: Math.max(160, vh - tipBottom - 12) };
+  // the reading controls stay up for long: beside it when over its head would be over the toolbar
+  const VOICE_W = 244;
+  const voiceAt: React.CSSProperties =
+    roomOver > 180
+      ? { left: clamp(shown.x + size / 2 - VOICE_W / 2, 10, Math.max(10, vw - VOICE_W - 10)), bottom: tipBottom }
+      : { left: shown.x + size + VOICE_W + 12 < vw ? shown.x + size + 4 : Math.max(10, shown.x - VOICE_W - 4), top: vh - shown.y - tall * 0.7 };
+  const reading = (quietFocus || !!aloud) && !dragging && !dropping && !flying && !tucked && !sleep;
+  const hands: Hands = offered || leaping ? 'catch' : reading ? 'book' : guiding && perched === 'duty' ? 'point' : waving ? 'wave' : null;
 
-  const MENU_H = Math.min(menuH, vh - 16);
-  const menuLeft = menu ? clamp(menu.x, 8, Math.max(8, vw - MENU_W - 8)) : 0;
-  const menuTop = menu ? clamp(menu.y - MENU_H, 8, Math.max(8, vh - MENU_H - 8)) : 0;
+  const MENU_H = Math.min(356, vh - 16); // its tallest page
+  // over its head; when there is no room for that, beside it — never on top of it
+  const headY = vh - (shown.y + tall);
+  const menuBeside = headY - MENU_H - hat < 14;
+  const besideRight = shown.x + size + MENU_W + 12 < vw;
+  const menuLeft = menuBeside ? clamp(besideRight ? shown.x + size + 4 : shown.x - MENU_W - 4, 8, Math.max(8, vw - MENU_W - 8)) : clamp(shown.x + size / 2 - MENU_W / 2, 8, Math.max(8, vw - MENU_W - 8));
+  const menuBottom = menuBeside ? clamp(shown.y, 8, Math.max(8, vh - MENU_H - 8)) : vh - headY + hat + 8;
 
   const doSend = async (text: string) => {
     const msg = text.trim();
@@ -1579,11 +2050,6 @@ export function PetAssistant() {
   const lastAssistant = messages.map((m) => m.role).lastIndexOf('assistant');
   const canAsk = !!docId && !streaming && !notConfigured;
 
-  const menuAction = (fn: () => void) => () => {
-    setMenu(null);
-    fn();
-  };
-
   const setupCard = (
     <div className="pet-setup">
       <p>小页还没接上 AI。阅读助手和翻译分开配置：可以给它单独用一个更擅长讲解的模型，用量也分开统计。</p>
@@ -1603,7 +2069,12 @@ export function PetAssistant() {
     </div>
   );
 
-  const label = sleep ? '小页 · 在睡觉，点一下叫醒' : unread ? '小页 · 有一条新回答，点击查看' : '小页 · 阅读助手，点击展开对话，右键更多';
+  useLayoutEffect(() => {
+    hungAt.current = { x: shown.x, y: shown.y };
+    for (const f of Array.from(document.querySelectorAll<HTMLElement>('.pet-follow'))) f.style.translate = '';
+  });
+
+  const label = offered ? '小页 · 松手，把文字交给它' : sleep ? '小页 · 在睡觉，点一下叫醒' : unread ? '小页 · 有一条新回答，点击查看' : '小页 · 阅读助手，点击展开对话，右键更多';
 
   return (
     <>
@@ -1619,6 +2090,7 @@ export function PetAssistant() {
           presence === 'quiet' && !open ? 'is-quiet' : '',
           tucked ? 'is-tucked' : '',
           settling && !tucked ? 'is-untucking' : '',
+          perched ? 'is-perched' : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -1628,6 +2100,7 @@ export function PetAssistant() {
           width: size,
           height: size,
           visibility: placed ? 'visible' : 'hidden',
+          ['--head' as string]: `${Math.round(size * content.top + size * (1 - content.bottom))}px`,
         }}
         ref={rootRef}
         onPointerMove={onStroke}
@@ -1638,7 +2111,7 @@ export function PetAssistant() {
           </div>
         )}
         {(festival || bond.charm !== 'none') && !tucked && (
-          <span className="pet-charm" aria-hidden="true">
+          <span className={`pet-charm${onFace ? ' is-on-face' : ''}`} ref={hatRef} aria-hidden="true">
             {festival ? <FestivalArt id={festival.id} /> : <Charm id={bond.charm} />}
           </span>
         )}
@@ -1672,6 +2145,22 @@ export function PetAssistant() {
             ))}
           </div>
         )}
+        {offered && (
+          <div
+            className="pet-net"
+            onDragEnter={(e) => e.preventDefault()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              catchText();
+            }}
+          >
+            <span>给我</span>
+          </div>
+        )}
         <div
           ref={hitRef}
           className="pet-hit"
@@ -1687,7 +2176,7 @@ export function PetAssistant() {
           onPointerCancel={onPointerUp}
           onContextMenu={(e) => {
             e.preventDefault();
-            openMenu(e.clientX, e.clientY);
+            openMenu();
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -1696,27 +2185,39 @@ export function PetAssistant() {
               setOpen((o) => !o);
             } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
               e.preventDefault();
-              const r = e.currentTarget.getBoundingClientRect();
-              openMenu(r.left + r.width / 2, r.top);
+              openMenu();
             }
           }}
         >
           <PetBody
-            src={appearance.url}
+            host={rootRef}
+            size={size}
+            builtin={builtin}
+            src={builtin ? undefined : appearance.url}
             poseSrc={poseSrc}
             preload={preload}
             mood={mood}
-            dragging={dragging || (flying && !landing)}
+            held={held}
             dropping={dropping}
             badge={badge}
             flip={flip}
+            heading={heading}
+            tint={appearance.tint}
+            face={face}
+            hands={hands}
+            lines={lines}
+            leaf={`${docId ?? ''}:${currentPage}`}
+            onContent={setContent}
+            bodyRef={softRef}
+            hatRef={hatRef}
+            worn={onFace ? 'face' : 'head'}
           />
         </div>
         {reading && <LittleBook />}
       </div>
 
-      {say && !open && !tucked && !play && (
-        <div className="pet-tip pet-say" role="status" style={{ left: clamp(shown.x + size / 2, 70, Math.max(70, vw - 70)), bottom: tipBottom, maxWidth: tipW }}>
+      {say && !open && !tucked && !play && !caught && (
+        <div className="pet-tip pet-say pet-follow" role="status" style={{ left: clamp(shown.x + size / 2, 70, Math.max(70, vw - 70)), maxWidth: tipW, ...(aloud && roomOver > 180 ? { bottom: tipBottom + 48 } : cardAt(48)) }}>
           {say}
         </div>
       )}
@@ -1726,17 +2227,53 @@ export function PetAssistant() {
           mode={play}
           bond={bond}
           docId={docId ? String(docId) : null}
-          style={{ left: playLeft, bottom: tipBottom, width: playW, maxHeight: Math.max(160, vh - tipBottom - 12) }}
+          style={{ left: playLeft, width: playW, ...cardAt(300) }}
           onBond={putPlayBond}
           album={album}
           onAlbum={putAlbum}
           onMode={setPlay}
           perform={doAct}
           onRested={rested}
+          onShowTerm={(t) => void showTerm(t.src, t.tgt)}
+          stats={stats}
           onClose={closePlay}
           react={reactPlay}
         />
       )}
+
+      {caught && !open && (
+        <CatchCard
+          caught={caught}
+          style={{ left: clamp(shown.x + size / 2 - 145, 10, Math.max(10, vw - 300)), width: Math.min(290, vw - 20), ...cardAt(150) }}
+          canAsk={canAsk}
+          onExplain={() => askAbout('解释这段内容', 'explain')}
+          onTranslate={() => askAbout('翻译并解释术语', 'translate')}
+          onRead={() => {
+            const { text, page: at } = caught;
+            lastAloud.current = () => void voice.readText(text, at);
+            lastAloud.current();
+          }}
+          onNote={() => void noteDown()}
+          onClose={() => setCaught(null)}
+        />
+      )}
+
+      {aloud && !open && !tucked && (
+        <VoiceBar
+          aloud={aloud}
+          style={{ width: VOICE_W, ...voiceAt }}
+          prefs={voice.prefs}
+          voices={voice.voices}
+          setup={voiceSetup}
+          onSetup={setVoiceSetup}
+          onPrefs={voice.setPrefs}
+          onPause={voice.toggle}
+          onSkip={voice.skip}
+          onStop={voice.stop}
+        />
+      )}
+      {/* the passage being read, in every view, whatever draws it */}
+      {voice.block && <style>{`[data-block-id="${CSS.escape(voice.block)}"] { background-color: color-mix(in srgb, var(--accent) 13%, transparent) !important; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent) !important; border-radius: 2px; transition: background-color 0.3s; }`}</style>}
 
       {ballOut && (
         <PetBall
@@ -1752,8 +2289,8 @@ export function PetAssistant() {
         />
       )}
 
-      {tip && !say && !open && !play && (
-        <div className="pet-tip" role="status" style={{ left: tipLeft, bottom: tipBottom, width: tipW }}>
+      {tip && !say && !open && !play && !aloud && !caught && (
+        <div className="pet-tip pet-follow" role="status" style={{ left: tipLeft, width: tipW, ...cardAt(110) }}>
           <div>{tip.text}</div>
           <div className="pet-tip-actions">
             <button type="button" className="pet-chip-btn primary" onClick={acceptTip}>
@@ -1770,266 +2307,80 @@ export function PetAssistant() {
       )}
 
       {menu && (
-        <div
-          ref={menuRef}
-          className="pet-menu"
-          role="menu"
-          aria-label="小页"
-          style={{ left: menuLeft, top: menuTop, width: MENU_W }}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-            e.preventDefault();
-            const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('.pet-menu-item:not(:disabled)') ?? []);
-            const i = items.indexOf(document.activeElement as HTMLButtonElement);
-            items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+        <PetMenu
+          menuRef={menuRef}
+          style={{ left: menuLeft, bottom: menuBottom, width: MENU_W }}
+          onClose={() => setMenu(false)}
+          stats={stats}
+          onGoal={(goal) => putStats({ ...stats, goal })}
+          bond={bond}
+          mood={MOOD_NAME[moodNow]}
+          marks={`${Object.keys(album.marks).length}/${MARKS.length}`}
+          focus={focus}
+          now={clockNow}
+          onFocus={beginFocus}
+          onStopFocus={() => {
+            speak(focus?.phase === 'focus' ? '专注结束了' : '好，继续读吧', 2400);
+            setFocus(null);
           }}
-        >
-          <div className="pet-menu-stats" title="读过的页数（停留几秒才算）、阅读时间、连续阅读的天数——只记在这个浏览器里">
-            {summary(stats)}
-            <span className="pet-menu-mood">心情：{MOOD_NAME[moodNow]}</span>
-          </div>
-          {(() => {
-            // a week of reading at a glance, and how far today's goal has got
-            const week = weekOf(stats);
-            const goal = goalOf(stats);
-            const top = Math.max(goal, ...week.map((d) => d.pages));
-            const done = Math.min(1, stats.pages.length / goal);
-            const R = 13;
-            const C = 2 * Math.PI * R;
-            return (
-              <div className="pet-week">
-                <div className="pet-week-bars" role="img" aria-label={`最近七天读的页数：${week.map((d) => d.pages).join('、')}`}>
-                  {week.map((d) => (
-                    <span key={d.day} className={`pet-week-day ${d.today ? 'is-today' : ''}`} title={`${d.day}：${d.pages} 页`}>
-                      <i style={{ height: `${Math.max(d.pages > 0 ? 12 : 4, (d.pages / top) * 100)}%` }} className={d.pages >= goal ? 'is-met' : ''} />
-                      <b>{d.label}</b>
-                    </span>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="pet-goal"
-                  title={`今天的目标：${goal} 页（点一下换一个：${GOAL_CHOICES.join(' / ')}）`}
-                  onClick={() => {
-                    const i = GOAL_CHOICES.indexOf(goal as (typeof GOAL_CHOICES)[number]);
-                    putStats({ ...stats, goal: GOAL_CHOICES[(i + 1) % GOAL_CHOICES.length] });
-                  }}
-                >
-                  <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-                    <circle cx="17" cy="17" r={R} className="pet-goal-track" />
-                    <circle cx="17" cy="17" r={R} className={`pet-goal-arc ${done >= 1 ? 'is-met' : ''}`} strokeDasharray={`${C * done} ${C}`} transform="rotate(-90 17 17)" />
-                  </svg>
-                  <span>
-                    {Math.min(stats.pages.length, 999)}
-                    <small>/{goal} 页</small>
-                  </span>
-                </button>
-              </div>
-            );
-          })()}
-          <button type="button" role="menuitem" className="pet-menu-item pet-menu-bond" title="亲密度：喂零食会涨，升级解锁头饰" onClick={menuAction(() => openPlay('bond'))}>
-            <span className="pet-menu-check" />
-            <span className="pet-menu-bond-main">
-              <span>
-                Lv.{bondLv.level} {bondLv.title}
-              </span>
-              <span className="pet-bond-bar" aria-hidden="true">
-                <i style={{ width: `${Math.round(bondLv.into * 100)}%` }} />
-              </span>
-            </span>
-            <span className="pet-menu-note">零食 {bond.treats}</span>
-          </button>
-          <div className="pet-menu-row pet-menu-play" role="group" aria-label="小页的本子">
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="专注一轮或完成当天目标就能找到一张，背面有一句小知识" onClick={menuAction(() => openPlay('marks'))}>
-              书签 {Object.keys(album.marks).length}/{MARKS.length}
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="它替你记的阅读日记，只存在这个浏览器里" onClick={menuAction(() => openPlay('diary'))}>
-              日记
-            </button>
-          </div>
-          <div className="pet-menu-row pet-menu-play" role="group" aria-label="玩一会">
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" disabled={!!sleep} title="喂一份零食，涨亲密度（一天最多喂 6 份）" onClick={menuAction(feedPet)}>
-              喂零食
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="把球拖起来扔出去，小页会追过去踢回来" onClick={menuAction(tossBall)}>
-              {ballOut ? '收起球' : '扔球'}
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" onClick={menuAction(() => openPlay('rps'))}>
-              猜拳
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="从这篇文档的术语表里出选择题，不调用 AI" onClick={menuAction(() => openPlay('quiz'))}>
-              考术语
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="把术语和译名配成对，不调用 AI" onClick={menuAction(() => openPlay('pairs'))}>
-              翻牌
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="跟着小页活动一分钟：看远处、眨眼、歪脖子、伸懒腰" onClick={menuAction(() => openPlay('rest'))}>
-              歇眼
-            </button>
-            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" onClick={menuAction(() => openPlay('fortune'))}>
-              今日签
-            </button>
-          </div>
-          <div className="pet-menu-sep" role="separator" />
-          <button type="button" role="menuitem" className="pet-menu-item" onClick={menuAction(() => { wake(); setOpen((o) => !o); })}>
-            <span className="pet-menu-check" />
-            {open ? '收起对话' : '打开对话'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="pet-menu-item"
-            disabled={!canAsk}
-            onClick={menuAction(() => void send('总结本页', useViewStore.getState().currentPage, { mode: 'page' }))}
-          >
-            <span className="pet-menu-check" />
-            总结本页
-            <span className="pet-menu-note">第 {currentPage} 页</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="pet-menu-item"
-            disabled={!canAsk}
-            onClick={menuAction(() => void send('本页自测', useViewStore.getState().currentPage, { mode: 'quiz' }))}
-          >
-            <span className="pet-menu-check" />
-            本页自测
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="pet-menu-item"
-            onClick={menuAction(() => {
-              wake();
-              setOpen(true);
-              setPicking(true);
-            })}
-          >
-            <span className="pet-menu-check" />
-            换装…
-          </button>
-          <div className="pet-menu-sep" role="separator" />
-          {(
-            [
-              ['normal', '正常', '会走动'],
-              ['quiet', '安静', '不走动不搭话'],
-              ['hidden', '藏到角落', '划词时出来'],
-            ] as const
-          ).map(([p, text, note]) => (
-            <button
-              key={p}
-              type="button"
-              role="menuitemradio"
-              aria-checked={presence === p}
-              className="pet-menu-item"
-              onClick={menuAction(() => setPresence(p))}
-            >
-              <span className="pet-menu-check">{presence === p ? '●' : ''}</span>
-              {text}
-              <span className="pet-menu-note">{note}</span>
-            </button>
-          ))}
-          <div className="pet-menu-sep" role="separator" />
-          {focus ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="pet-menu-item"
-              onClick={menuAction(() => {
-                setFocus(null);
-                speak(focus.phase === 'focus' ? '专注结束了' : '好，继续读吧', 2400);
-              })}
-            >
-              <span className="pet-menu-check" />
-              {focus.phase === 'focus' ? '结束专注' : '跳过休息'}
-              <span className="pet-menu-note">还剩 {clock(focus.endsAt - clockNow)}</span>
-            </button>
-          ) : (
-            <div className="pet-menu-row" role="group" aria-label="专注计时" title={`专注期间小页不走动、不搭话，时间到了提醒你休息 ${BREAK_MIN} 分钟`}>
-              <span className="pet-menu-row-label">专注</span>
-              {FOCUS_CHOICES.map((m) => (
-                <button key={m} type="button" role="menuitem" className="pet-menu-item pet-menu-chip" aria-label={`专注 ${m} 分钟`} onClick={menuAction(() => beginFocus(m))}>
-                  {m} 分
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="pet-menu-sep" role="separator" />
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={tipsOn}
-            className="pet-menu-item"
-            disabled={presence !== 'normal'}
-            title={presence !== 'normal' ? '安静和藏起来的时候不会主动提示' : '在一页停留一会儿，看到公式、表格或大段文字时问你要不要讲讲'}
-            onClick={menuAction(() => setTipsOn(!tipsOn))}
-          >
-            <span className="pet-menu-check">{tipsOn ? '✓' : ''}</span>
-            主动提示
-          </button>
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={physics.bounce || physics.inertia}
-            className="pet-menu-item"
-            title="弹跳、惯性、打滚、拎起来会晃、鼠标能撞开（设置 → 界面 → 桌宠 可以分开开关，还能换重力）"
-            onClick={menuAction(() => {
-              const on = !(physics.bounce || physics.inertia);
-              savePhysics({ ...physics, bounce: on, inertia: on });
-            })}
-          >
-            <span className="pet-menu-check">{physics.bounce || physics.inertia ? '✓' : ''}</span>
-            物理效果
-            <span className="pet-menu-note">弹跳、惯性</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="pet-menu-item"
-            onClick={menuAction(() => {
-              if (sleep) setSleep(null);
-              else {
-                setOpen(false);
-                setTip(null);
-                setSleep('manual');
-              }
-            })}
-          >
-            <span className="pet-menu-check" />
-            {sleep ? '叫醒它' : '让它睡一会'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="pet-menu-item"
-            disabled={!!sleep}
-            onClick={menuAction(() => {
-              wake();
-              window.setTimeout(() => express(true), 120);
-            })}
-          >
-            <span className="pet-menu-check" />
-            表演一个
-            <span className="pet-menu-note">翻跟头、转圈…</span>
-          </button>
-        </div>
+          canAsk={canAsk}
+          hasDoc={!!docId}
+          asleep={!!sleep}
+          chatOpen={open}
+          ballOut={ballOut}
+          aloud={!!aloud}
+          presence={presence}
+          onPresence={setPresence}
+          tips={tipsOn}
+          onTips={setTipsOn}
+          climbs={climbs}
+          onClimbs={setClimbs}
+          physics={physics}
+          onPhysics={savePhysics}
+          onChat={() => {
+            wake();
+            setOpen((o) => !o);
+          }}
+          onRead={startAloud}
+          onPage={() => void send('总结本页', useViewStore.getState().currentPage, { mode: 'page' })}
+          onQuizPage={() => void send('本页自测', useViewStore.getState().currentPage, { mode: 'quiz' })}
+          onFeed={feedPet}
+          onBall={tossBall}
+          onPlay={openPlay}
+          onTrick={() => {
+            wake();
+            window.setTimeout(() => express(true), 120);
+          }}
+          onSleep={() => {
+            if (sleep) setSleep(null);
+            else {
+              setOpen(false);
+              setTip(null);
+              setSleep('manual');
+            }
+          }}
+          onDress={() => {
+            wake();
+            setOpen(true);
+            setPicking(true);
+          }}
+        />
       )}
 
       {open && (
         <>
           <div
-            className="pet-tail"
-            style={{ left: bubbleLeft + tailX - 6, bottom: bubbleBottom - 6 }}
+            className={`pet-tail pet-follow${bubbleUnder ? ' is-up' : ''}`}
+            style={{ left: bubbleLeft + tailX - 6, ...(bubbleUnder ? { top: vh - pos.y + 6 } : { bottom: bubbleBottom - 6 }) }}
             aria-hidden="true"
           />
           <div
-            className="pet-bubble"
+            className="pet-bubble pet-follow"
             role="dialog"
             aria-label="小页 · 阅读助手"
             style={{
               left: bubbleLeft,
-              bottom: bubbleBottom,
+              ...(bubbleUnder ? { top: vh - pos.y + 12 } : { bottom: bubbleBottom }),
               width: bubbleW,
               maxHeight: bubbleMaxH,
             }}
@@ -2071,25 +2422,22 @@ export function PetAssistant() {
             {picking ? (
               <>
                 <div className="pet-appearance">
-                  <div className="pet-field">
-                    <span className="pet-field-label">图片网址</span>
-                    <div className="pet-field-row">
-                      <input
-                        className="pet-text"
-                        placeholder="https://…/cat.gif"
-                        value={urlDraft}
-                        spellCheck={false}
-                        onChange={(e) => setUrlDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') applyUrl();
-                        }}
-                      />
-                      <button type="button" className="pet-chip-btn" disabled={!urlDraft.trim()} onClick={applyUrl}>
-                        应用
-                      </button>
-                    </div>
+                  <div className="pet-wear" role="radiogroup" aria-label="形象">
+                    <button type="button" role="radio" aria-checked={builtin} onClick={() => !builtin && wear(false)}>
+                      <img src={PAGE_URL} alt="" />
+                      小页
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!builtin}
+                      title={builtin && !appearance.mine ? '选一张自己的图：png、gif、webp、svg 都行' : undefined}
+                      onClick={() => (builtin ? (appearance.mine ? wear(true) : fileRef.current?.click()) : undefined)}
+                    >
+                      {builtin && !appearance.mine ? <Icon name="plus" size={22} /> : <img src={builtin ? appearance.mine?.url : appearance.url} alt="" />}
+                      {uploading ? '导入中…' : '我的图'}
+                    </button>
                   </div>
-
                   <div className="pet-field">
                     <span className="pet-field-label">大小 · {size}px</span>
                     <input
@@ -2103,6 +2451,67 @@ export function PetAssistant() {
                     />
                   </div>
 
+                  {builtin && (
+                    <div className="pet-field">
+                      <span className="pet-field-label">用什么纸</span>
+                      <div className="pet-tints" role="radiogroup" aria-label="用什么纸">
+                        {(Object.keys(TINTS) as PaperTint[]).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            role="radio"
+                            aria-checked={appearance.tint === t}
+                            title={TINTS[t].name}
+                            aria-label={TINTS[t].name}
+                            style={{ background: TINTS[t].paper, borderColor: TINTS[t].ink }}
+                            onClick={() => applyAppearance({ ...appearance, tint: t })}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <input
+                    ref={fileRef}
+                    className="pet-import"
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      void uploadFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                  {!builtin && (
+                    <>
+                      <div className="pet-field-row">
+                        <button type="button" className="pet-chip-btn" disabled={uploading} onClick={() => fileRef.current?.click()}>
+                          {uploading ? '导入中…' : '换一张本地图片 / GIF'}
+                        </button>
+                        <button
+                          type="button"
+                          className="pet-chip-btn"
+                          disabled={appearance.kind !== 'upload' || stripping}
+                          title={appearance.kind === 'upload' ? '把和边框连通的那片背景挖掉，做成透明底' : '只对本地导入的图可用'}
+                          onClick={() => void stripCurrent()}
+                        >
+                          {stripping ? '处理中…' : '去掉背景'}
+                        </button>
+                        {sureDrop ? (
+                          <>
+                            <button type="button" className="pet-chip-btn is-danger" onClick={() => void dropMine()}>
+                              确定删掉
+                            </button>
+                            <button type="button" className="pet-chip-btn" onClick={() => setSureDrop(false)}>
+                              算了
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" className="pet-chip-btn" title="删掉这套图，换成小页" onClick={() => setSureDrop(true)}>
+                            删掉
+                          </button>
+                        )}
+                      </div>
+                      {appearance.kind === 'upload' && <div className="pet-picker-hint">存在本机 data\pet\。导入时已经自动去过一次背景，边上有残留就再点一次「去掉背景」。</div>}
+                      {appearance.kind === 'url' && <div className="pet-picker-hint">直接引用外部地址，图片换了这边跟着变；这样的图不能去背景，身体也不会变软，想要就下载后导入。</div>}
                   <div className="pet-field">
                     <span className="pet-field-label">原图里它朝哪边（走路时会按方向转身；走起来像倒着走就改一下）</span>
                     <div className="pet-seg" role="radiogroup" aria-label="原图朝向">
@@ -2126,62 +2535,28 @@ export function PetAssistant() {
                     </div>
                   </div>
 
-                  <div className="pet-field-row">
-                    <button
-                      type="button"
-                      className="pet-chip-btn"
-                      disabled={uploading}
-                      onClick={() => fileRef.current?.click()}
-                    >
-                      {uploading ? '导入中…' : '选择本地图片 / GIF'}
-                    </button>
-                    <button
-                      type="button"
-                      className="pet-chip-btn"
-                      disabled={appearance.kind !== 'upload' || stripping}
-                      title={
-                        appearance.kind === 'upload'
-                          ? '把和边框连通的那片背景挖掉，做成透明底'
-                          : '只对「选择本地图片」导入的图可用'
-                      }
-                      onClick={() => void stripCurrent()}
-                    >
-                      {stripping ? '处理中…' : '去掉背景'}
-                    </button>
-                    <button
-                      type="button"
-                      className="pet-chip-btn"
-                      disabled={appearance.kind === 'builtin' && Object.keys(appearance.poses).length === 0}
-                      onClick={() => void resetAppearance()}
-                    >
-                      换回小页
-                    </button>
-                    <input
-                      ref={fileRef}
-                      className="pet-import"
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        void uploadFile(e.target.files?.[0]);
-                        e.target.value = '';
-                      }}
-                    />
+                    </>
+                  )}
+                  <div className="pet-field">
+                    <span className="pet-field-label">图片网址</span>
+                    <div className="pet-field-row">
+                      <input
+                        className="pet-text"
+                        placeholder="https://…/cat.gif"
+                        value={urlDraft}
+                        spellCheck={false}
+                        onChange={(e) => setUrlDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') applyUrl();
+                        }}
+                      />
+                      <button type="button" className="pet-chip-btn" disabled={!urlDraft.trim()} onClick={applyUrl}>
+                        应用
+                      </button>
+                    </div>
                   </div>
 
-                  {appearance.kind === 'builtin' && (
-                    <div className="pet-picker-hint">现在用的是附带的小页。</div>
-                  )}
-                  {appearance.kind === 'upload' && (
-                    <div className="pet-picker-hint">
-                      已保存到本机 data\pet\。导入时已经自动去过一次背景，边上有残留就再点一次「去掉背景」。
-                    </div>
-                  )}
-                  {appearance.kind === 'url' && (
-                    <div className="pet-picker-hint">
-                      直接引用外部地址，图片换了这边跟着变；外部图片没法在这里去背景，需要透明底请下载后导入。
-                    </div>
-                  )}
-
+                  {(!builtin || Object.keys(appearance.poses).length > 0) && (
                   <div className="pet-field">
                     <span className="pet-field-label">动作图（可选）：每个动作单独一张，没有的就用上面的形象</span>
                     <div className="pet-poses">
@@ -2226,11 +2601,12 @@ export function PetAssistant() {
                       }}
                     />
                   </div>
+                  )}
                 </div>
 
                 <div className="pet-picker-bar">
                   <span className="pet-picker-hint">
-                    程序不内置任何角色。透明底的 PNG / 动态 GIF 效果最好。免费素材可以看
+                    透明底的 PNG 或动图效果最好。免费素材可以看
                     <a href="https://www.dicebear.com/styles/" target="_blank" rel="noreferrer">
                       DiceBear
                     </a>

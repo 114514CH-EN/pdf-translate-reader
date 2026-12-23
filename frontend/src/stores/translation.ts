@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import type { Block, BlockLayout, JobInfo, PageFigure, TranslateRequest } from '../types';
+import { useDocStore } from './doc';
 import { useViewStore } from './view';
 
 export interface PageData {
@@ -50,6 +51,12 @@ function errMsg(e: unknown): string {
   return String(e);
 }
 
+/**
+ * A page asked for before the reader changed to another document may arrive after it, and
+ * must not be put among the pages of the next one.
+ */
+const gone = (docId: string) => String(useDocStore.getState().activeId) !== String(docId);
+
 export const useTranslationStore = create<TranslationState>((set, get) => ({
   pages: {},
   job: null,
@@ -59,6 +66,9 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   async loadPage(docId, pageNo) {
     const existing = get().pages[pageNo];
     if (existing?.loading || existing?.loaded) return;
+    // in the moment of the change a pane may still stand on a page number of the last document
+    const count = useDocStore.getState().documents.find((d) => String(d.id) === String(docId))?.page_count ?? 0;
+    if (gone(docId) || (count > 0 && pageNo > count)) return;
     set({
       pages: {
         ...get().pages,
@@ -77,6 +87,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     });
     try {
       const data = await api.getPageBlocks(docId, pageNo);
+      if (gone(docId)) return;
       set({
         pages: {
           ...get().pages,
@@ -94,6 +105,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         },
       });
     } catch (e) {
+      if (gone(docId)) return;
       const notFound = e instanceof ApiError && e.status === 404;
       if (!notFound) {
         useViewStore.getState().toast(`第 ${pageNo} 页加载失败：${errMsg(e)}`, 'error');
@@ -259,6 +271,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     });
     try {
       const data = await api.getPageBlocks(docId, pageNo);
+      if (gone(docId)) return;
       set({
         pages: {
           ...get().pages,
@@ -276,6 +289,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         },
       });
     } catch (e) {
+      if (gone(docId)) return;
       useViewStore.getState().toast(`刷新第 ${pageNo} 页失败：${errMsg(e)}`, 'error');
       const cur = get().pages[pageNo];
       if (cur) set({ pages: { ...get().pages, [pageNo]: { ...cur, loading: false } } });

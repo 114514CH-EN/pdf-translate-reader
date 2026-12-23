@@ -1,7 +1,7 @@
 /**
  * 桌宠的外观。
  *
- * 默认是随程序附带的小页（frontend/public/pet/page.svg），但桌宠穿的是
+ * 默认是随程序附带的小页（PageRig.tsx 一笔一笔画出来的），但桌宠穿的是
  * 哪张图完全由读者决定：
  *   builtin 随程序附带的小页
  *   url     一个外部图片地址（gif 也行），浏览器自己加载，不经过后端
@@ -14,6 +14,10 @@
  */
 
 export type AppearanceKind = 'builtin' | 'url' | 'upload';
+
+/** 小页的纸 */
+export type PaperTint = 'white' | 'cream' | 'pink' | 'blue' | 'green' | 'night';
+const TINT_IDS: PaperTint[] = ['white', 'cream', 'pink', 'blue', 'green', 'night'];
 
 /** 可以单独换图的动作 */
 export type PoseSlot = 'walk' | 'think' | 'talk' | 'listen' | 'sleep';
@@ -43,11 +47,37 @@ export interface Appearance {
   poses: Partial<Record<PoseSlot, string>>;
   /** upload 时的原文件名 */
   name?: string;
+  /** 小页用什么颜色的纸 */
+  tint: PaperTint;
+  /** 换成小页时，读者自己的图先放在这里，随时能换回去 */
+  mine?: Mine;
+}
+
+/** 读者自己的一套图 */
+export interface Mine {
+  kind: 'url' | 'upload';
+  url: string;
+  faces: Facing;
+  poses: Partial<Record<PoseSlot, string>>;
+  name?: string;
+}
+
+const mineOf = (a: Appearance): Mine | undefined =>
+  a.kind === 'builtin' ? a.mine : { kind: a.kind, url: a.url, faces: a.faces, poses: a.poses, ...(a.name ? { name: a.name } : {}) };
+
+/** 穿上小页；自己的图留着 */
+export function wearBuiltin(a: Appearance): Appearance {
+  const mine = mineOf(a);
+  return { kind: 'builtin', url: PAGE_URL, size: a.size, faces: 'front', poses: {}, tint: a.tint, ...(mine ? { mine } : {}) };
+}
+/** 换回自己的那套图 */
+export function wearMine(a: Appearance): Appearance {
+  return a.kind === 'builtin' && a.mine ? { ...a.mine, size: a.size, tint: a.tint } : a;
 }
 
 const KEY = 'pdftr.pet.appearance';
 
-/** 默认形象：小页，见 frontend/public/pet/page.svg */
+/** 默认形象的地址：小页由 PageRig.tsx 画，这个文件只是它的静态样子 */
 export const PAGE_URL = '/pet/page.svg';
 
 export const PET_SIZE_MIN = 64;
@@ -61,6 +91,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   // 小页 looks straight at the reader: walking never mirrors it
   faces: 'front',
   poses: {},
+  tint: 'white',
 };
 
 /** 图片直链的常见后缀 —— 只用来给个即时的输入提示，不限制保存 */
@@ -91,6 +122,13 @@ function cleanPoses(v: unknown): Partial<Record<PoseSlot, string>> {
   return out;
 }
 
+function cleanMine(v: unknown): Mine | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const m = v as Record<string, unknown>;
+  if (typeof m.url !== 'string' || !m.url || (m.kind !== 'url' && m.kind !== 'upload')) return undefined;
+  return { kind: m.kind, url: m.url, faces: cleanFacing(m.faces, 'right'), poses: cleanPoses(m.poses), ...(typeof m.name === 'string' ? { name: m.name } : {}) };
+}
+
 export function loadAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(KEY);
@@ -105,6 +143,8 @@ export function loadAppearance(): Appearance {
         faces: cleanFacing(v.faces, kind === 'builtin' ? 'front' : 'right'),
         poses: cleanPoses(v.poses),
         ...(typeof v.name === 'string' ? { name: v.name } : {}),
+        tint: TINT_IDS.includes(v.tint as PaperTint) ? (v.tint as PaperTint) : 'white',
+        ...(kind === 'builtin' && cleanMine(v.mine) ? { mine: cleanMine(v.mine) } : {}),
       };
     }
   } catch {
@@ -122,12 +162,16 @@ export function saveAppearance(a: Appearance): void {
       faces: a.faces,
       poses: cleanPoses(a.poses),
       ...(a.name ? { name: a.name } : {}),
+      tint: a.tint,
+      ...(a.kind === 'builtin' && a.mine ? { mine: a.mine } : {}),
     };
     const isDefault =
       a.kind === 'builtin' &&
       clean.size === PET_SIZE_DEFAULT &&
       clean.faces === DEFAULT_APPEARANCE.faces &&
-      Object.keys(clean.poses).length === 0;
+      Object.keys(clean.poses).length === 0 &&
+      clean.tint === 'white' &&
+      !clean.mine;
     if (isDefault) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, JSON.stringify(clean));
   } catch {

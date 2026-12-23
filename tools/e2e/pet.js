@@ -19,11 +19,12 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', TITLE = 'signals-notes', SHOTS = 
   const pass = async (p, ms) => { await p.clock.runFor(ms); await p.waitForTimeout(90); };
   const say = (p) => p.evaluate(() => document.querySelector('.pet-say')?.textContent ?? '');
   const album = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('pdftr.pet.album') ?? '{}'));
-  const menu = async (p, item) => { await p.locator('.pet-hit').click({ button: 'right' }); await p.locator('.pet-menu').getByText(item, { exact: false }).first().click(); await pass(p, 400); };
+  const PLAY = ['翻牌', '考术语', '猜拳', '今日签', '歇眼', '扔球'];
+  const menu = async (p, item) => { await p.locator('.pet-hit').click({ button: 'right' }); if (PLAY.includes(item)) await p.locator('.pet-menu').getByText('玩一会').click(); const at = ['书签', '日记'].includes(item) ? '它的本子' : item; await p.locator('.pet-menu').getByText(at, { exact: false }).first().click(); await pass(p, 300); if (item === '日记') await p.getByRole('tab', { name: '日记' }).click(); await pass(p, 200); };
   const shot = async (p, name) => { // the pet and what is over it
     if (!SHOTS) return;
-    const r = await p.locator('.pet').boundingBox(); const v = p.viewportSize(); const x = Math.min(Math.max(0, r.x + r.width / 2 - 190), v.width - 380); const y = Math.max(0, r.y + r.height + 14 - 460);
-    await p.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x, y, width: 380, height: 460 } });
+    const r = await p.locator('.pet').boundingBox(); const v = p.viewportSize(); const x = Math.min(Math.max(0, r.x + r.width / 2 - 190), v.width - 380); const y = Math.max(0, r.y + r.height + 14 - 540);
+    await p.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x, y, width: 380, height: 540 } });
   };
   const active = (p) => p.mouse.move(300 + Math.random() * 50, 300);
 
