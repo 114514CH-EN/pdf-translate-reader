@@ -40,7 +40,7 @@ import {
 } from './companion';
 import { drawMark, earned, giveMark, greeting, loadAlbum, logDay, markOf, MARKS, readPage, saveAlbum, type Album } from './album';
 import { festivalOf } from './festival';
-import { blockEl, edgeOf, findLedges, freeSpot, under, type Edge, type Ledge } from './ledges';
+import { blockEl, edgeOf, findLedges, floorSpots, freeSpot, under, type Edge, type Ledge } from './ledges';
 import { FestivalArt, LittleBook, MarkArt } from './MarkArt';
 import { ACT_MS, MOOD_NAME, moodOf, perform, trick, type ActName, type Mood } from './moods';
 import { TINTS, type BellyLine, type Face, type Hands } from './PageRig';
@@ -415,6 +415,8 @@ export function PetAssistant() {
   }, []);
   /** showing a term or reading aloud: what it says then must not be talked over */
   const onDuty = useRef(false);
+  /** when a scroll last took its perch away */
+  const slippedAt = useRef(0);
   // ---- standing on the page (pet/usePerch.ts) ----
   const { perch, perched, leaping, leave, settle, leapOnto, leapDown, stroll } = usePerch({
     posRef,
@@ -429,7 +431,8 @@ export function PetAssistant() {
     land: squash,
     fall: () => {
       feel('startled', 1600);
-      if (Math.random() < 0.4 && presenceRef.current === 'normal' && !openRef.current && !onDuty.current) speak(pick(SLIPPED), 1500);
+      slippedAt.current = Date.now();
+      if (focusRef.current?.phase !== 'focus' && Math.random() < 0.4 && presenceRef.current === 'normal' && !openRef.current && !onDuty.current) speak(pick(SLIPPED), 1500);
       throwRef.current((Math.random() - 0.5) * 160, 60, 0, (Math.random() - 0.5) * 200, true);
     },
     floor: GROUND,
@@ -628,6 +631,7 @@ export function PetAssistant() {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    haltWalk();
     setMenu(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     if (simRef.current) {
@@ -882,11 +886,54 @@ export function PetAssistant() {
     writeStore(POS_KEY, JSON.stringify({ ratio: limit > 0 ? posRef.current.x / limit : 0 }));
   };
 
+  /** where on the bottom edge to go: where it covers no text; `near`: the closest such place */
+  const floorX = useCallback(
+    (near?: number): number => {
+      const limit = maxX();
+      const spots = floorSpots(sizeRef.current, tallRef.current, GROUND).filter((s) => s.x <= limit);
+      if (near !== undefined) return spots.length ? spots.reduce((a, b) => (Math.abs(b.x - near) - b.w * 12 < Math.abs(a.x - near) - a.w * 12 ? b : a)).x : clamp(near, 14, limit);
+      const from = posRef.current.x;
+      // not on the spot, unless it is the only good one
+      const far = spots.filter((s) => Math.abs(s.x - from) > 70);
+      const pool = far.some((s) => s.w > 1) || !spots.some((s) => s.w > 1) ? far : spots;
+      if (!pool.length) return 14 + Math.random() * Math.max(0, limit - 14); // text everywhere
+      let r = Math.random() * pool.reduce((n, s) => n + s.w ** 2, 0);
+      for (const s of pool) {
+        r -= s.w ** 2;
+        if (r <= 0) return s.x;
+      }
+      return pool[pool.length - 1].x;
+    },
+    [maxX],
+  );
+  const walkTimer = useRef(0);
+  /** Interrupted on its way: it stops where it is on the screen, not where it was going. */
+  const haltWalk = useCallback(() => {
+    if (!walkTimer.current) return;
+    window.clearTimeout(walkTimer.current);
+    walkTimer.current = 0;
+    const el = rootRef.current;
+    if (el) {
+      const { left } = el.getBoundingClientRect();
+      el.style.transition = 'none';
+      place({ x: left, y: GROUND });
+      moveFast({ x: left, y: GROUND }, null);
+      el.style.removeProperty('transition-duration');
+      window.setTimeout(() => (el.style.transition = ''), 60);
+    }
+    setWalking(false);
+  }, [moveFast, place]);
+  useEffect(() => () => window.clearTimeout(walkTimer.current), []);
+
   // ---- wandering: along the bottom edge, and up onto the page where it covers no text ----
   const wander = useCallback(() => {
-    const limit = maxX();
     const from = posRef.current.x;
-    const nimble = climbsRef.current && (physicsRef.current.bounce || physicsRef.current.inertia);
+    // not while someone edits the page, nor right after a scroll has thrown it off
+    const nimble =
+      climbsRef.current &&
+      (physicsRef.current.bounce || physicsRef.current.inertia) &&
+      !useViewStore.getState().editMode &&
+      Date.now() - slippedAt.current > 90_000;
     const on = perch.current;
     if (on) {
       if (on.by === 'duty') return;
@@ -904,18 +951,24 @@ export function PetAssistant() {
       }
     }
     if (on) {
-      leapDown(clamp(from + (Math.random() - 0.5) * 260, 14, limit));
+      leapDown(floorX(from));
       return;
     }
-    let to = 14 + Math.random() * Math.max(0, limit - 14);
-    if (Math.abs(to - from) < 70) {
-      to = from < limit / 2 ? Math.min(limit, from + 130 + Math.random() * 170) : Math.max(14, from - 130 - Math.random() * 170);
-    }
+    const to = floorX();
+    if (Math.abs(to - from) < 24) return; // it stands well where it is
+    // at its own pace: a short way takes a moment, across the window takes a while
+    const secs = clamp(Math.abs(to - from) / (sizeRef.current * 1.5), 0.6, 7);
+    rootRef.current?.style.setProperty('transition-duration', `${secs}s`);
     setHeading(to < from ? 'left' : 'right');
     setWalking(true);
     place({ x: to, y: GROUND });
-    window.setTimeout(() => setWalking(false), 2450);
-  }, [place, maxX, perch, stroll, leapOnto, leapDown]);
+    window.clearTimeout(walkTimer.current);
+    walkTimer.current = window.setTimeout(() => {
+      walkTimer.current = 0;
+      rootRef.current?.style.removeProperty('transition-duration');
+      setWalking(false);
+    }, secs * 1000 + 50);
+  }, [floorX, place, perch, stroll, leapOnto, leapDown]);
 
   const quietFocus = focusPhase === 'focus';
   const [play, setPlay] = useState<PlayMode | null>(null);
@@ -930,7 +983,10 @@ export function PetAssistant() {
   const occupied = !!offered || !!caught || guiding || aloudOn;
   const canWander = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !play && !ballOut && !occupied;
   useEffect(() => {
-    if (!canWander) return;
+    if (!canWander) {
+      haltWalk();
+      return;
+    }
     let timer = 0;
     const tick = () => {
       if (!document.hidden) wander();
@@ -938,7 +994,7 @@ export function PetAssistant() {
     };
     timer = window.setTimeout(tick, 7000 + Math.random() * 9000);
     return () => window.clearTimeout(timer);
-  }, [canWander, wander]);
+  }, [canWander, haltWalk, wander]);
 
   const lastActivity = useRef(Date.now());
   const tipsOnRef = useRef(tipsOn);
@@ -999,7 +1055,7 @@ export function PetAssistant() {
     if (!el) return;
     let timer = 0;
     const back = () => {
-      el.style.pointerEvents = '';
+      delete el.dataset.through;
       window.removeEventListener('wheel', later, true);
     };
     const later = () => {
@@ -1008,7 +1064,7 @@ export function PetAssistant() {
     };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || dragRef.current) return;
-      el.style.pointerEvents = 'none';
+      el.dataset.through = '1';
       window.addEventListener('wheel', later, { capture: true, passive: true });
       later();
       const behind = document.elementFromPoint(e.clientX, e.clientY);
@@ -1547,6 +1603,7 @@ export function PetAssistant() {
   // ---- summoning: the sidebar button, 划词, a new question ----
   useEffect(() => {
     const onSummon = () => {
+      haltWalk();
       setSleep(null);
       setTip(null);
       setOpen(true);
@@ -1554,7 +1611,7 @@ export function PetAssistant() {
     };
     window.addEventListener(PET_SUMMON_EVENT, onSummon);
     return () => window.removeEventListener(PET_SUMMON_EVENT, onSummon);
-  }, [setOpen, setSleep]);
+  }, [haltWalk, setOpen, setSleep]);
 
   useEffect(() => {
     if (docId) void loadFor(docId);
@@ -1674,6 +1731,7 @@ export function PetAssistant() {
   }, [docId, currentPage, tipsOn, presence, focusPhase]);
   useEffect(() => {
     if (!tip) return;
+    setSay(null); // an offer comes before whatever it was just chatting about
     const t = window.setTimeout(() => setTip(null), TIP_SHOW_MS);
     return () => window.clearTimeout(t);
   }, [tip]);
@@ -1746,7 +1804,7 @@ export function PetAssistant() {
           speak(`看，「${src}」在这儿，译作「${tgt}」`, 7000);
           guideTimer.current = window.setTimeout(() => {
             setGuiding(false);
-            if (perch.current?.by === 'duty') leapDown(clamp(posRef.current.x, 14, maxX()));
+            if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x));
           }, 9000);
         };
         guideTimer.current = window.setTimeout(go, 620);
@@ -1755,7 +1813,7 @@ export function PetAssistant() {
         speak('没查到，过一会儿再试', 3000);
       }
     },
-    [docId, leapDown, maxX, perch, speak, standBy, wake],
+    [docId, floorX, leapDown, perch, speak, standBy, wake],
   );
   useEffect(() => () => window.clearTimeout(guideTimer.current), []);
 
@@ -1764,7 +1822,7 @@ export function PetAssistant() {
   const standTimer = useRef(0);
   const onAloudEnd = (e: AloudEnd) => {
     window.clearTimeout(standTimer.current);
-    if (perch.current?.by === 'duty') leapDown(clamp(posRef.current.x, 14, maxX()));
+    if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x));
     if (e.why === 'done') {
       feel('happy');
       speak('读完啦', 2600);
@@ -1923,11 +1981,11 @@ export function PetAssistant() {
       const feet = window.innerHeight - posRef.current.y;
       const near = 46;
       if (e.clientX < left - near || e.clientX > left + sizeRef.current + near || e.clientY < feet - tallRef.current - near || e.clientY > feet + near) return;
-      leapDown(clamp(left + (e.clientX < left + sizeRef.current / 2 ? 150 : -150), 14, maxX()));
+      leapDown(floorX(left + (e.clientX < left + sizeRef.current / 2 ? 150 : -150)));
     };
     window.addEventListener('pointerdown', onDown, { passive: true });
     return () => window.removeEventListener('pointerdown', onDown);
-  }, [leapDown, maxX, perch]);
+  }, [floorX, leapDown, perch]);
 
   // ---- hidden in the corner: it comes out whenever the bubble opens ----
   const tucked = presence === 'hidden' && !open && !dragging && !menu && !offered && !caught && !aloud;
@@ -1940,7 +1998,7 @@ export function PetAssistant() {
     return () => window.clearTimeout(t);
   }, [tucked]);
   const shown = tucked
-    ? { x: maxX(), y: -Math.round(size * 0.48) }
+    ? { x: maxX(), y: -Math.round(tall * 0.52) }
     : dragging || flying || perched
       ? posRef.current // moved directly in the DOM (moveFast): never render an older position over it
       : pos;
@@ -2012,12 +2070,13 @@ export function PetAssistant() {
     roomOver < need && shown.y > roomOver
       ? { top: vh - shown.y + 10, maxHeight: shown.y - 20 }
       : { bottom: tipBottom, maxHeight: Math.max(160, vh - tipBottom - 12) };
-  // the reading controls stay up for long: beside it when over its head would be over the toolbar
+  // the reading controls stay put at the bottom of the text while it hops from passage to
+  // passage: a button that runs away cannot be pressed
   const VOICE_W = 244;
-  const voiceAt: React.CSSProperties =
-    roomOver > 180
-      ? { left: clamp(shown.x + size / 2 - VOICE_W / 2, 10, Math.max(10, vw - VOICE_W - 10)), bottom: tipBottom }
-      : { left: shown.x + size + VOICE_W + 12 < vw ? shown.x + size + 4 : Math.max(10, shown.x - VOICE_W - 4), top: vh - shown.y - tall * 0.7 };
+  const split = aloud ? document.querySelector('.split')?.getBoundingClientRect() : undefined;
+  const dockX = clamp((split ? split.left + split.width / 2 : vw / 2) - VOICE_W / 2, 10, Math.max(10, vw - VOICE_W - 10));
+  const inItsWay = !perched && !leaping && shown.x + size > dockX - 10 && shown.x < dockX + VOICE_W + 10;
+  const voiceAt: React.CSSProperties = { left: dockX, bottom: inItsWay ? tipBottom : GROUND + 12 };
   const reading = (quietFocus || !!aloud) && !dragging && !dropping && !flying && !tucked && !sleep;
   const hands: Hands = offered || leaping ? 'catch' : reading ? 'book' : guiding && perched === 'duty' ? 'point' : waving ? 'wave' : null;
 
@@ -2189,6 +2248,15 @@ export function PetAssistant() {
             }
           }}
         >
+          {/* what can be grabbed is its body, not the empty margin of the picture */}
+          <span
+            className="pet-grip"
+            style={{
+              left: `${Math.max(0, content.left - 0.02) * 100}%`,
+              right: `${Math.max(0, 1 - content.right - 0.02) * 100}%`,
+              top: `calc(var(--head, 0px) - 5px)`,
+            }}
+          />
           <PetBody
             host={rootRef}
             size={size}
@@ -2217,7 +2285,7 @@ export function PetAssistant() {
       </div>
 
       {say && !open && !tucked && !play && !caught && (
-        <div className="pet-tip pet-say pet-follow" role="status" style={{ left: clamp(shown.x + size / 2, 70, Math.max(70, vw - 70)), maxWidth: tipW, ...(aloud && roomOver > 180 ? { bottom: tipBottom + 48 } : cardAt(48)) }}>
+        <div className="pet-tip pet-say pet-follow" role="status" style={{ left: clamp(shown.x + size / 2, 70, Math.max(70, vw - 70)), maxWidth: tipW, ...(aloud && inItsWay ? { bottom: tipBottom + 48 } : cardAt(48)) }}>
           {say}
         </div>
       )}

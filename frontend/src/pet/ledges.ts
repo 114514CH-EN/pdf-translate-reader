@@ -104,15 +104,44 @@ export function under(edges: { l: Ledge; e: Edge }[], cx: number, y: number): { 
   return best;
 }
 
+/** where there is text to read at the moment */
+function textsInSight(): DOMRect[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(`${OPEN} [data-block-id], ${OPEN} .book-foot`))
+    .filter((el) => !el.matches('.abs-page-anchor, .abs-image, .abs-hidden, .is-hidden'))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < window.innerHeight);
+}
+
+/**
+ * Places along the bottom edge (left edges, px) where it stands in nobody's way. Best are
+ * the strips no text runs through at any height — between the panes, the margins — because
+ * scrolling brings no text there either; next, places that are free just now.
+ */
+export function floorSpots(size: number, tall: number, floor: number): { x: number; w: number }[] {
+  const texts = textsInSight();
+  const things = Array.from(document.querySelectorAll<HTMLElement>('.sidebar :is(input, textarea, button, .note-item, .term-card, .ol-item)')).map((el) => el.getBoundingClientRect());
+  const top = window.innerHeight - floor - tall;
+  const body = size * 0.64;
+  const side = (size - body) / 2;
+  const out: { x: number; w: number }[] = [];
+  for (let x = 8; x <= window.innerWidth - size - 14; x += 12) {
+    const a = x + side;
+    const z = a + body;
+    const beside = (r: DOMRect) => r.right > a && r.left < z;
+    if (things.some((r) => r.width > 0 && beside(r) && r.bottom > top)) continue;
+    const over = texts.filter(beside);
+    if (!over.length) out.push({ x, w: 4 });
+    else if (!over.some((r) => r.bottom > top)) out.push({ x, w: 1 });
+  }
+  return out;
+}
+
 /**
  * A spot where it can stand by its own choice: on a ledge, its whole body inside the pane
  * and no text behind it. `tall` is how high it is. Null when there is none.
  */
 export function freeSpot(size: number, tall: number, floor: number, from: { x: number; y: number }, rand: () => number = Math.random): { ledge: Ledge; f: number } | null {
-  const texts = Array.from(document.querySelectorAll<HTMLElement>(`${OPEN} [data-block-id]`))
-    .filter((el) => !el.matches('.abs-page-anchor, .abs-image, .abs-hidden, .is-hidden'))
-    .map((el) => el.getBoundingClientRect())
-    .filter((r) => r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < window.innerHeight);
+  const texts = textsInSight();
   const bars = Array.from(document.querySelectorAll<HTMLElement>('.toolbar, .tabbar, .doc-tabs, .jump-back, .sel-card')).map((el) => el.getBoundingClientRect());
   const body = size * 0.7;
   const spots: { ledge: Ledge; f: number; w: number }[] = [];

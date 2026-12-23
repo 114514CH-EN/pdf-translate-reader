@@ -86,7 +86,7 @@ export function VoiceBar({
   const hasOnline = voicesFor(voices, aloud.lang).some((v) => !v.localService);
   const paused = aloud.state === 'paused';
   return (
-    <div className="pet-tip pet-voice pet-follow" role="group" aria-label="朗读" style={style}>
+    <div className="pet-tip pet-voice" role="group" aria-label="朗读" style={style}>
       <div className="pet-voice-bar">
         <button type="button" className="icon-btn" title={paused ? '接着读' : '暂停'} aria-label={paused ? '接着读' : '暂停'} onClick={onPause}>
           <Icon name={paused ? 'play' : 'pause'} size={15} />

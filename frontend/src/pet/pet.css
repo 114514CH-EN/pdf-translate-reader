@@ -1896,8 +1896,13 @@
 .pet-ear { display: none; }
 .pet-body:not(.is-soft) .pet-ear { display: block; }
 
-/* the pointer goes through everything of it while the wheel turns */
-.pet[style*='pointer-events: none'] * { pointer-events: none !important; }
+/* only its body takes the pointer, and not even that while the wheel turns */
+.pet, .pet-hit, .pet-hit * { pointer-events: none; }
+.pet-grip { position: absolute; bottom: 0; z-index: 1; cursor: grab; }
+.pet-hit .pet-grip { pointer-events: auto; }
+.pet.is-dragging .pet-grip { cursor: grabbing; }
+.pet-net { pointer-events: auto; }
+.pet[data-through] .pet-grip { pointer-events: none; }
 
 /* text is on its way: a generous place to drop it */
 .pet-net {
