@@ -225,6 +225,7 @@ export const EN: Record<string, string> = {
   '模型返回了空内容，请重试或换一个模型': 'The model returned nothing; try again or use another model',
   '模型返回了空内容，请重试或检查设置里的 Base URL': 'The model returned nothing; try again or check the Base URL in the settings',
   '模型只给出了思考过程，没有写出回答，请重试': 'The model only thought and wrote no answer; try again',
+  '模型没有按要求的格式回答，请重试或换一个模型': 'The model did not answer in the expected format; try again or use another model',
   '模型没有按要求的格式返回译文，请重试或换一个模型': 'The model did not return the translation in the expected format; try again or use another model',
   // left in Chinese until v1.18.4
   '逐句对照：原文与译文按句排列；只看译文时变成单栏的连续阅读，适合论文': 'Sentence view: original and translation, sentence by sentence; with the translation alone it becomes one continuous column, good for papers',

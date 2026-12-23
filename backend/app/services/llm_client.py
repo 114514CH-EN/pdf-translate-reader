@@ -1,6 +1,7 @@
 """OpenAI-compatible chat client with provider presets."""
 from __future__ import annotations
 
+import json
 import time
 from email.utils import parsedate_to_datetime
 from typing import Any, AsyncIterator
@@ -86,6 +87,8 @@ def explain_error(e: BaseException) -> str:
     """What went wrong with a model call and what to do about it, in the reader's words."""
     if isinstance(e, ModelReplyError):
         return str(e)
+    if isinstance(e, json.JSONDecodeError):
+        return "模型没有按要求的格式回答，请重试或换一个模型"
     if isinstance(e, openai.APITimeoutError):
         return "模型服务太久没有回应。可能是对方繁忙，稍后再试"
     if isinstance(e, openai.APIConnectionError):

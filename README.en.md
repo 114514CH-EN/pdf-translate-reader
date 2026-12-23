@@ -73,8 +73,11 @@ The interface can be switched between Chinese and English (EN in the tab strip);
   - Glossary quiz: five multiple-choice questions from the document's own glossary, with no AI calls
 - After you stay on a page for a few seconds, it offers to explain the formulas, tables or long passages it sees there (can be turned off)
 - The default look is 小页, a folded sheet of paper drawn for this project
+- Its notebook: 24 bookmarks to find (a focus round or the day's goal turns one up; each has a small fact on its back) and a diary of what you read. It reads along while you focus, leads a one-minute eye break, plays matching pairs with the document's glossary, asks missed terms again first, and dresses up on festivals. 15 bond levels. All of it stays in this browser
 
 ![Desktop pet: glossary quiz and fortune of the day](docs/img/pet.png)
+
+![Desktop pet: bookmarks, diary, reading along](docs/img/pet-album.webp)
 
 **Other**
 - Works with DeepSeek, OpenAI, Qwen, Kimi and any OpenAI-compatible endpoint (Ollama, LM Studio, self-hosted servers). Settings can fetch the model list so you can pick one

@@ -78,6 +78,12 @@ def test_web_page_instead_of_a_model(service):
         ask(service)
 
 
+def test_answer_in_the_wrong_format_is_explained():
+    with pytest.raises(json.JSONDecodeError) as e:
+        json.loads("Sure! Here is the summary")
+    assert "格式" in llm.explain_error(e.value) and "Error" not in llm.explain_error(e.value)
+
+
 def test_retry_after(service, monkeypatch):
     waits = []
 

@@ -1322,6 +1322,8 @@
   max-width: none;
   padding: 9px 12px 11px;
   outline: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .pet-play-head {
   display: flex;
@@ -1555,7 +1557,7 @@
 .pet-play.is-bond .pet-bond-bar { height: 4px; margin-bottom: 9px; }
 .pet-charms {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 5px;
   margin-top: 9px;
 }
@@ -1563,13 +1565,14 @@
   display: grid;
   justify-items: center;
   gap: 2px;
-  padding: 6px 2px 5px;
+  padding: 6px 0 5px;
   border: var(--bw) solid var(--border-soft);
   border-radius: 9px;
   background: none;
   color: var(--text-dim);
   font: inherit;
   font-size: 11px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .pet-charm-pick:hover:not(:disabled),
@@ -1664,3 +1667,191 @@
   .pet-fortune-grade { animation: none; }
   .pet-treat { animation-duration: 0.01s; }
 }
+
+/* ---------- 小页的本子（pet/album.ts）：书签、日记；翻牌、歇眼、节日装扮、专注时看书 ---------- */
+
+.pet-tabs { display: flex; gap: 12px; }
+.pet-tabs button {
+  padding: 1px 0 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  cursor: pointer;
+}
+.pet-tabs button:hover { color: var(--text); }
+.pet-tabs button[aria-selected='true'] { color: var(--text); border-color: var(--accent); }
+.pet-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* the bookmark being looked at, and the page of all of them */
+.pet-mark-art { display: block; width: 100%; height: auto; }
+.pet-mark-card {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 13px;
+  align-items: center;
+  min-height: 131px;
+  margin-bottom: 10px;
+}
+.pet-mark-card strong { font-size: 14px; font-weight: 600; }
+.pet-mark-card p { margin: 3px 0 5px; font-size: 12.5px; line-height: 1.6; color: var(--text-dim); }
+.pet-mark-card small { font-size: 11px; color: var(--text-faint); }
+.pet-mark-big { transform-origin: 50% 5%; animation: pet-mark-swing 0.7s cubic-bezier(0.23, 1, 0.32, 1); filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.18)); }
+.pet-mark-big.is-missing {
+  display: grid;
+  place-items: center;
+  height: 109px;
+  margin: 0 5px;
+  border: 1.5px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-faint);
+  font-size: 18px;
+  filter: none;
+}
+@keyframes pet-mark-swing {
+  0% { transform: rotate(-9deg); }
+  45% { transform: rotate(5deg); }
+  100% { transform: none; }
+}
+.pet-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.pet-mark {
+  aspect-ratio: 40 / 80;
+  padding: 1px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+  outline: none;
+  transition: translate 0.16s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pet-mark:hover:not(.is-missing) { translate: 0 -2px; }
+.pet-mark:focus-visible,
+.pet-mark.is-on { box-shadow: 0 0 0 1.5px var(--accent); }
+.pet-mark.is-missing {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.pet-diary { max-height: 268px; overflow-y: auto; scrollbar-width: thin; margin-right: -6px; padding-right: 6px; outline: none; }
+.pet-diary article + article { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-soft); }
+.pet-diary h4 { display: flex; align-items: baseline; gap: 7px; margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--text); }
+.pet-diary h4 span { font-size: 11px; font-weight: 400; color: var(--accent); }
+.pet-diary p { margin: 0; font-size: 12.5px; line-height: 1.75; color: var(--text-dim); }
+
+.pet-dress { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
+.pet-dress input { margin: 0; accent-color: var(--accent); }
+
+.pet-missed { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border-soft); font-size: 12px; }
+.pet-missed > span { color: var(--text-faint); font-size: 11px; }
+.pet-missed dl { margin: 4px 0 0; display: grid; gap: 3px; }
+.pet-missed dl > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pet-missed dt { color: var(--text); overflow-wrap: anywhere; }
+.pet-missed dd { margin: 0; color: var(--text-dim); overflow-wrap: anywhere; }
+
+/* 翻牌 */
+.pet-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pet-pair {
+  position: relative;
+  height: 44px;
+  padding: 3px 7px;
+  border: var(--bw) solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  outline: none;
+  overflow: hidden;
+}
+.pet-pair-back {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(45deg, transparent 0 5px, color-mix(in srgb, var(--accent) 22%, transparent) 5px 6px),
+    var(--accent-soft);
+  transition: transform 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pet-pair.is-up .pet-pair-back { transform: translateY(-102%); }
+.pet-pair:hover:not(.is-up) { border-color: var(--accent); }
+.pet-pair:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.pet-pair-face { display: block; overflow-wrap: anywhere; }
+.pet-pair.is-up { cursor: default; }
+.pet-pair.is-found { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, var(--panel)); }
+
+/* 歇眼 */
+.pet-rest { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; min-height: 74px; }
+.pet-rest svg { width: 56px; height: 56px; }
+.pet-rest svg text { font-size: 15px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
+.pet-rest strong { font-size: 14px; font-weight: 600; }
+.pet-rest p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
+.pet-rest-steps { display: flex; gap: 5px; margin-right: auto; }
+.pet-rest-steps i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.pet-rest-steps i.is-now { background: var(--accent); }
+.pet-rest-steps i.is-done { background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+/* a bookmark it has just found */
+.pet-found {
+  position: absolute;
+  left: 92%;
+  bottom: 26%;
+  width: 32%;
+  min-width: 26px;
+  max-width: 44px;
+  pointer-events: none;
+  z-index: 1;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.25));
+  animation: pet-found 4.2s cubic-bezier(0.23, 1, 0.32, 1) forwards;
+}
+.pet-found.is-left { left: auto; right: 92%; }
+@keyframes pet-found {
+  0% { opacity: 0; transform: translateY(40%) scale(0.4) rotate(-14deg); }
+  12% { opacity: 1; transform: translateY(0) scale(1.08) rotate(5deg); }
+  20%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-14%); }
+}
+.pet-fx.is-fest span { color: #5b9bd5; animation: pet-heart 1.6s ease-out calc(var(--i) * 0.16s) forwards; }
+
+/* reading along during a focus round */
+.pet-book {
+  position: absolute;
+  left: 50%;
+  bottom: 9%;
+  width: 56%;
+  translate: -50% 0;
+  pointer-events: none;
+  overflow: visible;
+  animation: pet-book-in 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.pet-book-cover { fill: #5b7fb5; stroke: #3a4150; stroke-width: 1; stroke-linejoin: round; }
+.pet-book-page { fill: #fdfcf9; stroke: #3a4150; stroke-width: 0.9; stroke-linejoin: round; }
+.pet-book-line { fill: none; stroke: #a7afbd; stroke-width: 0.9; stroke-linecap: round; }
+.pet-book-turn { fill: #fdfcf9; stroke: #3a4150; stroke-width: 0.9; stroke-linejoin: round; transform-origin: 24px 0; animation: pet-book-turn 14s ease-in-out 4s infinite; opacity: 0; }
+@keyframes pet-book-turn {
+  0% { transform: scaleX(1); opacity: 1; }
+  5% { transform: scaleX(-1); opacity: 1; }
+  5.1%, 100% { transform: scaleX(-1); opacity: 0; }
+}
+@keyframes pet-book-in { from { opacity: 0; transform: translateY(20%); } }
+.pet-charm:has(.is-fest) { width: 36%; top: -17%; }
+.pet-charm:has(.is-xmas) { width: 42%; top: -15%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-mark-big,
+  .pet-book,
+  .pet-book-turn { animation: none; }
+  .pet-pair-back { transition: none; }
+  .pet-found { animation-timing-function: step-end; }
+}
+
+/* the pet walks along the bottom edge: the "返回第 N 页" pill goes to the top, out of its way */
+.split .jump-back { top: 14px; bottom: auto; }
+/* and so do the notices, which used to land on its face */
+.toasts { top: 122px; bottom: auto; }
+:root:has(.jump-back) .toasts { translate: 0 46px; }
+.pet-quiz-score + .pet-play-note { text-align: center; }

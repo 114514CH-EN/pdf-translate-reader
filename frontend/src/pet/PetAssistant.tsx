@@ -5,9 +5,10 @@
  *
  * 它还会：按走路方向转身；很久没动静就睡着，你划词 / 打字时竖起耳朵；
  * 气泡关着时答完了会跳一跳提醒你；右键有菜单；可以设成安静或者藏到角落；
- * 在一页停留一会儿，看到公式 / 表格 / 大段文字时主动问要不要讲讲。
+ * 在一页停留一会儿，看到公式 / 表格 / 大段文字时主动问要不要讲讲；
+ * 专注时捧着书一起看，会找书签、写日记、带你歇眼睛，过节换装扮。
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Markdown } from '../components/Markdown';
 import { useChatStore } from '../stores/chat';
@@ -22,6 +23,7 @@ import {
   addFocus,
   addMinute,
   clock,
+  dayOf,
   loadFocus,
   GOAL_CHOICES,
   goalOf,
@@ -36,6 +38,9 @@ import {
   type FocusState,
   type Stats,
 } from './companion';
+import { drawMark, earned, giveMark, greeting, loadAlbum, logDay, markOf, MARKS, readPage, saveAlbum, type Album } from './album';
+import { festivalOf } from './festival';
+import { FestivalArt, LittleBook, MarkArt } from './MarkArt';
 import { ACT_MS, MOOD_NAME, moodOf, perform, trick, type ActName, type Mood } from './moods';
 import { PetBody, type PetBadge, type PetMood } from './PetBody';
 import {
@@ -133,6 +138,8 @@ interface TipOffer {
   ask: string;
   mode: AssistantMode;
 }
+/** what the little offer over its head leads to: a question to the assistant, or something it does itself */
+type Tip = { text: string; page: number } & ({ ask: string; mode: AssistantMode; run?: undefined } | { run: () => void });
 
 function offerFor(pageNo: number, blocks: Block[]): TipOffer | null {
   const formulaBlocks = blocks.filter((b) => b.type === 'formula').length;
@@ -229,7 +236,7 @@ export function PetAssistant() {
   const [typing, setTyping] = useState(false);
   const [unread, setUnread] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [tip, setTip] = useState<(TipOffer & { page: number }) | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
   const [settling, setSettling] = useState(false);
   /** thrown / falling under the physics simulation (see physics.ts) */
   const [flying, setFlying] = useState(false);
@@ -243,10 +250,31 @@ export function PetAssistant() {
     setSay(text);
     sayTimer.current = window.setTimeout(() => setSay(null), ms);
   }, []);
+  // ---- its notebook (pet/album.ts): bookmarks, the diary, terms answered wrong ----
+  const [album, setAlbumState] = useState<Album>(() => {
+    const log = loadStats();
+    return loadAlbum(Date.now(), [log.lastRead, ...Object.keys(log.week ?? {})]);
+  });
+  const albumRef = useRef(album);
+  const putAlbum = useCallback((next: Album) => {
+    if (next === albumRef.current) return;
+    albumRef.current = next;
+    setAlbumState(next);
+    saveAlbum(next);
+  }, []);
+  /** a bookmark it has just found, held up for a moment */
+  const [found, setFound] = useState<{ id: string; n: number } | null>(null);
+  const foundTimer = useRef(0);
+  const holdUp = useCallback((id: string) => {
+    window.clearTimeout(foundTimer.current);
+    setFound((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+    foundTimer.current = window.setTimeout(() => setFound(null), 4200);
+  }, []);
+  useEffect(() => () => window.clearTimeout(foundTimer.current), []);
   /** little effects over its head: hearts when stroked, stars when it hits something hard */
-  const [fx, setFx] = useState<{ kind: 'hearts' | 'stars'; n: number } | null>(null);
+  const [fx, setFx] = useState<{ kind: 'hearts' | 'stars' | 'fest'; n: number } | null>(null);
   const fxTimer = useRef(0);
-  const burst = useCallback((kind: 'hearts' | 'stars', ms = 1500) => {
+  const burst = useCallback((kind: 'hearts' | 'stars' | 'fest', ms = 1500) => {
     window.clearTimeout(fxTimer.current);
     setFx((f) => ({ kind, n: (f?.n ?? 0) + 1 }));
     fxTimer.current = window.setTimeout(() => setFx(null), ms);
@@ -290,6 +318,11 @@ export function PetAssistant() {
   const poseFileRef = useRef<HTMLInputElement>(null);
   const poseTarget = useRef<PoseSlot | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  /** measured when it opens: it has to end above the bottom of the window */
+  const [menuH, setMenuH] = useState(560);
+  useLayoutEffect(() => {
+    if (menu && menuRef.current) setMenuH(menuRef.current.offsetHeight);
+  }, [menu]);
   const hitRef = useRef<HTMLDivElement>(null);
 
   /** Keep the ref in step with the state synchronously — pointerup needs the final x. */
@@ -833,7 +866,7 @@ export function PetAssistant() {
       st.cool = now + 3500;
       pettedAt.current = Date.now();
       wake();
-      burst('hearts');
+      burst(festivalOf() && albumRef.current.dress ? 'fest' : 'hearts');
       if (!openRef.current) speak(PURR[Math.floor(Math.random() * PURR.length)], 1800);
     }
   };
@@ -858,6 +891,7 @@ export function PetAssistant() {
 
   // ---- a long stretch of reading: suggest a break (part of 主动提示) ----
   const readingSince = useRef(Date.now());
+  const inviteRest = useRef<(text: string) => void>(() => undefined);
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
@@ -869,10 +903,10 @@ export function PetAssistant() {
       readingSince.current = now;
       if (!tipsOnRef.current || presenceRef.current !== 'normal' || openRef.current || sleepRef.current) return;
       if (focusRef.current) return; // the focus timer has its own breaks
-      speak(`已经读了 ${BREAK_AFTER_MIN} 分钟了，起来活动一下、看看远处吧`, 9000);
+      inviteRest.current(`已经读了 ${BREAK_AFTER_MIN} 分钟了，跟我歇一分钟眼睛吗？`);
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [speak]);
+  }, []);
 
   // ---- study companion: a focus timer and a small reading log (pet/companion.ts) ----
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -926,54 +960,110 @@ export function PetAssistant() {
       if (f.phase === 'focus') {
         putStats(addFocus(statsRef.current, now));
         earn({ treats: 2 });
+        const drawn = drawMark(albumRef.current, now);
+        putAlbum(logDay(drawn?.album ?? albumRef.current, statsRef.current));
+        if (drawn) holdUp(drawn.id);
         setFocus(startBreak(now));
         readingSince.current = now + BREAK_MIN * 60_000; // the break counts as the rest
         cheeredAt.current = now;
         burst('stars');
-        speak(`专注了 ${f.minutes} 分钟，歇 ${BREAK_MIN} 分钟吧。奖你两份零食`, 9000);
+        speak(
+          `专注了 ${f.minutes} 分钟，歇 ${BREAK_MIN} 分钟吧。奖你两份零食${drawn ? `，我看书时还发现了一张「${markOf(drawn.id)?.name}」书签` : ''}`,
+          8000,
+        );
+        window.setTimeout(() => {
+          if (focusRef.current?.phase === 'break') inviteRest.current('趁休息，跟我歇一分钟眼睛吗？');
+        }, 8400);
       } else {
         setFocus(null);
         speak('休息结束。右键我可以再开一轮专注', 9000);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [focusOn, burst, earn, hop, putStats, setFocus, speak, wake]);
+  }, [focusOn, burst, earn, holdUp, hop, putAlbum, putStats, setFocus, speak, wake]);
 
   // a page counts as read after a few seconds on it; minutes count while the reader is active
   useEffect(() => {
     if (!docId) return;
     const timer = window.setTimeout(() => {
       if (document.hidden) return;
-      const r = recordPage(statsRef.current, docId, currentPage);
-      if (r.stats === statsRef.current) return;
-      putStats(r.stats);
-      earn({ treats: r.goal ? 4 : 1 });
-      const chatty = presenceRef.current === 'normal' && !focusRef.current && !openRef.current && tipsOnRef.current;
-      if (r.goal) {
-        cheeredAt.current = Date.now();
-        wake();
-        burst('hearts');
-        hop();
-        if (chatty) speak(`今天的 ${r.goal} 页读完了，目标达成！多给三份零食`, 5000);
-      } else if (r.milestone) {
-        cheeredAt.current = Date.now();
-        wake();
-        burst('hearts');
-        if (chatty) speak(`今天已经读了 ${r.milestone} 页！`, 5000);
-      } else if (r.streakDay && chatty) {
-        speak(`连续第 ${r.streakDay} 天来读书了，继续保持`, 5000);
+      const now = Date.now();
+      const doc = useDocStore.getState().documents.find((d) => String(d.id) === String(docId));
+      const title = (doc?.title ?? '').replace(/\.pdf$/i, '');
+      const read = readPage(albumRef.current, String(docId), currentPage, useViewStore.getState().pageCount, title, now);
+      const r = recordPage(statsRef.current, docId, currentPage, now);
+      if (r.stats !== statsRef.current) {
+        putStats(r.stats);
+        earn({ treats: r.goal ? 4 : 1 });
       }
+      let next = logDay(read.album, statsRef.current, title);
+      const ids = earned(next, {
+        streak: statsRef.current.streak,
+        hour: new Date(now).getHours(),
+        finished: read.finished,
+        festival: !!festivalOf(now)?.main,
+        quizRight: bondRef.current.quiz.right,
+      });
+      for (const id of ids) next = giveMark(next, id, now) ?? next;
+      const drawn = r.goal ? drawMark(next, now) : null;
+      if (drawn) {
+        next = drawn.album;
+        ids.push(drawn.id);
+      }
+      putAlbum(next);
+      const line = read.finished
+        ? `《${short(title)}》读完了！真厉害`
+        : r.goal
+          ? `今天的 ${r.goal} 页读完了，目标达成！多给三份零食`
+          : r.milestone
+            ? `今天已经读了 ${r.milestone} 页！`
+            : r.streakDay
+              ? `连续第 ${r.streakDay} 天来读书了，继续保持`
+              : '';
+      const names = ids.map((id) => `「${markOf(id)?.name}」`).join('');
+      const text = [line, names && `${line ? '还' : ''}捡到了${names}书签`].filter(Boolean).join('，');
+      if (!text) return;
+      const quiet = focusRef.current?.phase === 'focus'; // nothing jumps about during a focus round
+      if (!quiet && (read.finished || r.goal || r.milestone || ids.length)) {
+        cheeredAt.current = now;
+        wake();
+        burst(ids.length ? 'stars' : 'hearts');
+        if (read.finished || r.goal || ids.length) hop();
+        if (ids.length) holdUp(ids[ids.length - 1]);
+      }
+      if (presenceRef.current === 'normal' && !quiet && !openRef.current && tipsOnRef.current) speak(text, ids.length ? 6000 : 5000);
     }, 8000);
     return () => window.clearTimeout(timer);
-  }, [docId, currentPage, burst, earn, hop, putStats, speak, wake]);
+  }, [docId, currentPage, burst, earn, holdUp, hop, putAlbum, putStats, speak, wake]);
+  // the first words of the day
+  useEffect(() => {
+    const hello = () => {
+      const now = Date.now();
+      const today = dayOf(now);
+      if (albumRef.current.hello === today || document.hidden || now - lastActivity.current > 60_000) return;
+      if (presenceRef.current !== 'normal' || openRef.current || sleepRef.current || focusRef.current || !tipsOnRef.current) return;
+      const fest = festivalOf(now);
+      const text = greeting(albumRef.current, now, fest?.main ? fest.hello : undefined);
+      putAlbum({ ...albumRef.current, hello: today });
+      if (fest && albumRef.current.dress) burst('fest');
+      speak(text, 6000);
+    };
+    const first = window.setTimeout(hello, 2600);
+    const timer = window.setInterval(hello, 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [burst, putAlbum, speak]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (!useDocStore.getState().activeId || document.hidden) return;
       if (Date.now() - lastActivity.current > 90_000) return;
       putStats(addMinute(statsRef.current));
+      putAlbum(logDay(albumRef.current, statsRef.current));
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [putStats]);
+  }, [putAlbum, putStats]);
 
   // ---- moods: now and then it does something on its own (pet/moods.ts) ----
   const [act, setAct] = useState<{ name: ActName; n: number } | null>(null);
@@ -1011,6 +1101,13 @@ export function PetAssistant() {
     [currentMood, speak],
   );
   useEffect(() => () => actTimers.current.forEach((t) => window.clearTimeout(t)), []);
+  /** one movement, nothing said */
+  const doAct = useCallback((name: ActName) => {
+    for (const t of actTimers.current) window.clearTimeout(t);
+    setEmote(null);
+    setAct((a) => ({ name, n: (a?.n ?? 0) + 1 }));
+    actTimers.current = [window.setTimeout(() => setAct(null), ACT_MS[name] + 60)];
+  }, []);
 
   // ---- playing (pet/play.ts): treats, a ball, and the little game cards ----
   const emoteNow = useCallback((text: string, ms = 1900) => {
@@ -1018,6 +1115,19 @@ export function PetAssistant() {
     actTimers.current.push(window.setTimeout(() => setEmote(null), ms));
   }, []);
   const [treatFx, setTreatFx] = useState(0);
+  /** a game can raise the level too: the new charm goes on, and a notice says so (the card covers its words) */
+  const putPlayBond = useCallback(
+    (next: Bond) => {
+      const up = levelOf(next.xp).level;
+      const was = levelOf(bondRef.current.xp).level;
+      putBond(up > was && next.charm === 'none' ? { ...next, charm: LEVELS[up - 1].charm } : next);
+      if (up > was) {
+        burst('stars');
+        toast(`亲密度升到 Lv.${up}「${LEVELS[up - 1].title}」，解锁了头饰「${LEVELS[up - 1].charmName}」`, 'success');
+      }
+    },
+    [burst, putBond, toast],
+  );
   // the speech bubble is hidden while the chat is open: say it as a notice instead
   const tell = useCallback(
     (text: string, ms: number, kind: 'info' | 'success' = 'info') => {
@@ -1071,6 +1181,19 @@ export function PetAssistant() {
   );
 
   const closePlay = useCallback(() => setPlay(null), []);
+  inviteRest.current = (text) => {
+    if (!tipsOnRef.current || presenceRef.current !== 'normal' || openRef.current || sleepRef.current || play) return;
+    setTip({ text, page: useViewStore.getState().currentPage, run: () => openPlay('rest') });
+  };
+  const rested = useCallback(() => {
+    readingSince.current = Date.now();
+    hop();
+    const day = dayOf(Date.now());
+    if (albumRef.current.rested === day) return false;
+    putAlbum({ ...albumRef.current, rested: day });
+    earn({ treats: 1 });
+    return true;
+  }, [earn, hop, putAlbum]);
   const ballRef = useRef<BallHandle>(null);
   const kicks = useRef(0);
   const chaseTimers = useRef<number[]>([]);
@@ -1147,7 +1270,7 @@ export function PetAssistant() {
   useEffect(() => {
     pageAt.current = Date.now();
   }, [docId, currentPage]);
-  const canExpress = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !walking;
+  const canExpress = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !walking && play !== 'rest';
   const canExpressRef = useRef(canExpress);
   canExpressRef.current = canExpress;
   useEffect(() => {
@@ -1175,6 +1298,7 @@ export function PetAssistant() {
     for (const ev of events) window.addEventListener(ev, onActivity, { passive: true });
     const timer = window.setInterval(() => {
       if (sleepRef.current || openRef.current || useChatStore.getState().streaming) return;
+      if (focusRef.current?.phase === 'focus') return; // it is reading too
       if (Date.now() - lastActivity.current > SLEEP_AFTER_MS) {
         setSleep('idle');
         setTip(null);
@@ -1246,8 +1370,12 @@ export function PetAssistant() {
     setUnread(false);
   }, [docId]);
 
+  // no assistant set up yet: say so once, not again with every document (the badge stays)
+  const askedSetup = useRef(false);
   useEffect(() => {
-    if (notConfigured) setOpen(true);
+    if (!notConfigured || askedSetup.current) return;
+    askedSetup.current = true;
+    setOpen(true);
   }, [notConfigured, setOpen]);
 
   useEffect(() => {
@@ -1337,14 +1465,18 @@ export function PetAssistant() {
 
   const acceptTip = () => {
     if (!tip) return;
+    setTip(null);
+    if (tip.run) {
+      tip.run();
+      return;
+    }
     turnedDown.current = 0;
     const { ask, mode, page } = tip;
-    setTip(null);
     setOpen(true);
     void send(ask, page, { mode });
   };
   const declineTip = () => {
-    turnedDown.current = Math.min(turnedDown.current + 1, 4);
+    if (!tip?.run) turnedDown.current = Math.min(turnedDown.current + 1, 4);
     setTip(null);
   };
 
@@ -1402,14 +1534,18 @@ export function PetAssistant() {
       : jobRunning
         ? { kind: 'job', text: `翻译 ${Math.min(99, Math.floor((job.done / job.total) * 100))}%` }
         : null;
-  const tipBottom = clamp(shown.y + size + (pill ? 30 : 10), 14, Math.max(14, vh - 120));
 
   const MENU_W = 200;
-  const playW = Math.min(264, vw - 20);
+  const playW = Math.min(play === 'marks' || play === 'diary' || play === 'bond' ? 300 : 264, vw - 20);
   const playLeft = clamp(shown.x + size / 2 - playW / 2, 10, Math.max(10, vw - playW - 10));
   const bondLv = levelOf(bond.xp);
+  const festival = album.dress ? festivalOf() : null;
+  // what is over its head comes first, words above that: the pill, or its hat
+  const hat = festival ? size * 0.17 + 5 : bond.charm !== 'none' ? size * 0.13 + 3 : 0;
+  const tipBottom = clamp(shown.y + size + (pill ? 30 : 10) + hat, 14, Math.max(14, vh - 120));
+  const reading = quietFocus && !dragging && !dropping && !flying && !tucked && !sleep;
 
-  const MENU_H = Math.min(560, vh - 16);
+  const MENU_H = Math.min(menuH, vh - 16);
   const menuLeft = menu ? clamp(menu.x, 8, Math.max(8, vw - MENU_W - 8)) : 0;
   const menuTop = menu ? clamp(menu.y - MENU_H, 8, Math.max(8, vh - MENU_H - 8)) : 0;
 
@@ -1488,13 +1624,18 @@ export function PetAssistant() {
         onPointerMove={onStroke}
       >
         {pill && (
-          <div className={`pet-pill is-${pill.kind}`} role={pill.kind === 'job' ? undefined : 'timer'} aria-label={pill.text}>
+          <div className={`pet-pill is-${pill.kind}`} style={hat ? { marginBottom: hat } : undefined} role={pill.kind === 'job' ? undefined : 'timer'} aria-label={pill.text}>
             {pill.text}
           </div>
         )}
-        {bond.charm !== 'none' && !tucked && (
+        {(festival || bond.charm !== 'none') && !tucked && (
           <span className="pet-charm" aria-hidden="true">
-            <Charm id={bond.charm} />
+            {festival ? <FestivalArt id={festival.id} /> : <Charm id={bond.charm} />}
+          </span>
+        )}
+        {found && !tucked && (
+          <span className={`pet-found${shown.x + size + 60 > vw ? ' is-left' : ''}`} key={`found-${found.n}`} aria-hidden="true">
+            <MarkArt id={found.id} />
           </span>
         )}
         {treatFx > 0 && (
@@ -1515,7 +1656,7 @@ export function PetAssistant() {
         )}
         {fx && (
           <div className={`pet-fx is-${fx.kind}`} key={`fx-${fx.n}`} aria-hidden="true">
-            {(fx.kind === 'hearts' ? ['♥', '♥', '♥'] : ['✦', '✧', '✦']).map((c, i) => (
+            {(fx.kind === 'hearts' ? ['♥', '♥', '♥'] : fx.kind === 'fest' ? (festivalOf()?.fx ?? ['✦', '✧', '✦']) : ['✦', '✧', '✦']).map((c, i) => (
               <span key={i} style={{ ['--i' as string]: i }}>
                 {c}
               </span>
@@ -1562,6 +1703,7 @@ export function PetAssistant() {
             flip={flip}
           />
         </div>
+        {reading && <LittleBook />}
       </div>
 
       {say && !open && !tucked && !play && (
@@ -1575,8 +1717,13 @@ export function PetAssistant() {
           mode={play}
           bond={bond}
           docId={docId ? String(docId) : null}
-          style={{ left: playLeft, bottom: tipBottom, width: playW }}
-          onBond={putBond}
+          style={{ left: playLeft, bottom: tipBottom, width: playW, maxHeight: Math.max(160, vh - tipBottom - 12) }}
+          onBond={putPlayBond}
+          album={album}
+          onAlbum={putAlbum}
+          onMode={setPlay}
+          perform={doAct}
+          onRested={rested}
           onClose={closePlay}
           react={reactPlay}
         />
@@ -1683,6 +1830,14 @@ export function PetAssistant() {
             </span>
             <span className="pet-menu-note">零食 {bond.treats}</span>
           </button>
+          <div className="pet-menu-row pet-menu-play" role="group" aria-label="小页的本子">
+            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="专注一轮或完成当天目标就能找到一张，背面有一句小知识" onClick={menuAction(() => openPlay('marks'))}>
+              书签 {Object.keys(album.marks).length}/{MARKS.length}
+            </button>
+            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="它替你记的阅读日记，只存在这个浏览器里" onClick={menuAction(() => openPlay('diary'))}>
+              日记
+            </button>
+          </div>
           <div className="pet-menu-row pet-menu-play" role="group" aria-label="玩一会">
             <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" disabled={!!sleep} title="喂一份零食，涨亲密度（一天最多喂 6 份）" onClick={menuAction(feedPet)}>
               喂零食
@@ -1695,6 +1850,12 @@ export function PetAssistant() {
             </button>
             <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="从这篇文档的术语表里出选择题，不调用 AI" onClick={menuAction(() => openPlay('quiz'))}>
               考术语
+            </button>
+            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="把术语和译名配成对，不调用 AI" onClick={menuAction(() => openPlay('pairs'))}>
+              翻牌
+            </button>
+            <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" title="跟着小页活动一分钟：看远处、眨眼、歪脖子、伸懒腰" onClick={menuAction(() => openPlay('rest'))}>
+              歇眼
             </button>
             <button type="button" role="menuitem" className="pet-menu-item pet-menu-chip" onClick={menuAction(() => openPlay('fortune'))}>
               今日签

@@ -8,6 +8,7 @@
  *                  kicks it back (see PetBall.tsx).
  *   猜拳         — rock–paper–scissors.
  *   考术语       — multiple choice from this document's glossary; no model is called.
+ *   翻牌配对     — the same glossary as pairs of cards: a term and its translation.
  *   今日签       — one draw a day, the same all day.
  *
  * Everything is kept in this browser's localStorage; nothing is sent anywhere.
@@ -16,9 +17,13 @@ import { dayOf } from './companion';
 
 export const BOND_KEY = 'pdftr.pet.bond';
 
-export type CharmId = 'none' | 'sprout' | 'star' | 'bow' | 'crown' | 'halo';
+export type CharmId =
+  | 'none' | 'sprout' | 'star' | 'bow' | 'crown' | 'halo' | 'glasses' | 'phones' | 'wreath'
+  | 'cap' | 'butterfly' | 'planet' | 'beret' | 'wizard' | 'galaxy';
 
 export interface Bond {
+  /** 2: fifteen levels (see upgradeXp) */
+  v: 2;
   xp: number;
   treats: number;
   /** local date the daily counters below belong to */
@@ -27,6 +32,8 @@ export interface Bond {
   fed: number;
   /** treats won from games today */
   won: number;
+  /** bond earned from games today */
+  played: number;
   /** today's fortune has been drawn */
   drawn: boolean;
   rps: { win: number; lose: number; draw: number };
@@ -37,24 +44,50 @@ export interface Bond {
 export const FULL_AT = 6;
 export const FEED_XP = 8;
 export const WIN_CAP = 5;
+/** the bond games can add in a day: it grows by being looked after, not by grinding */
+export const PLAY_XP_CAP = 10;
 
 export const LEVELS: { at: number; title: string; charm: CharmId; charmName: string }[] = [
   { at: 0, title: '初次见面', charm: 'none', charmName: '不戴' },
-  { at: 30, title: '有点熟了', charm: 'sprout', charmName: '嫩芽' },
-  { at: 80, title: '读书搭子', charm: 'star', charmName: '星星' },
-  { at: 160, title: '老朋友', charm: 'bow', charmName: '蝴蝶结' },
-  { at: 280, title: '形影不离', charm: 'crown', charmName: '小皇冠' },
-  { at: 450, title: '灵魂书友', charm: 'halo', charmName: '光环' },
+  { at: 60, title: '有点熟了', charm: 'sprout', charmName: '嫩芽' },
+  { at: 160, title: '读书搭子', charm: 'star', charmName: '星星' },
+  { at: 320, title: '老朋友', charm: 'bow', charmName: '蝴蝶结' },
+  { at: 560, title: '形影不离', charm: 'crown', charmName: '小皇冠' },
+  { at: 900, title: '灵魂书友', charm: 'halo', charmName: '光环' },
+  { at: 1350, title: '同页之人', charm: 'glasses', charmName: '圆眼镜' },
+  { at: 1900, title: '心照不宣', charm: 'phones', charmName: '耳机' },
+  { at: 2600, title: '心有灵犀', charm: 'wreath', charmName: '花环' },
+  { at: 3450, title: '翻山越岭', charm: 'cap', charmName: '学士帽' },
+  { at: 4500, title: '万卷同行', charm: 'butterfly', charmName: '蝴蝶' },
+  { at: 5800, title: '满腹经纶', charm: 'planet', charmName: '小行星' },
+  { at: 7400, title: '以书为家', charm: 'beret', charmName: '贝雷帽' },
+  { at: 9300, title: '莫逆之交', charm: 'wizard', charmName: '魔法帽' },
+  { at: 12000, title: '一生书友', charm: 'galaxy', charmName: '星河' },
 ];
 
+/** Where the six levels used to start, before v1.19. */
+const OLD_AT = [0, 30, 80, 160, 280, 450];
+/**
+ * A bond from the six-level days: the same level, as far along as it was. Someone who had
+ * reached the top starts level 6 with what went beyond it.
+ */
+export function upgradeXp(old: number): number {
+  let i = 0;
+  while (i + 1 < OLD_AT.length && old >= OLD_AT[i + 1]) i += 1;
+  const lo = LEVELS[i].at;
+  const hi = LEVELS[i + 1].at;
+  if (i === OLD_AT.length - 1) return Math.min(hi - 1, lo + old - OLD_AT[i]);
+  return Math.floor(lo + ((old - OLD_AT[i]) / (OLD_AT[i + 1] - OLD_AT[i])) * (hi - lo));
+}
+
 function fresh(day: string): Bond {
-  return { xp: 0, treats: 2, day, fed: 0, won: 0, drawn: false, rps: { win: 0, lose: 0, draw: 0 }, quiz: { right: 0, total: 0 }, charm: 'none' };
+  return { v: 2, xp: 0, treats: 2, day, fed: 0, won: 0, played: 0, drawn: false, rps: { win: 0, lose: 0, draw: 0 }, quiz: { right: 0, total: 0 }, charm: 'none' };
 }
 
 /** Daily counters start over on a new day. */
 export function today(b: Bond, now = Date.now()): Bond {
   const day = dayOf(now);
-  return b.day === day ? b : { ...b, day, fed: 0, won: 0, drawn: false };
+  return b.day === day ? b : { ...b, day, fed: 0, won: 0, played: 0, drawn: false };
 }
 
 export function loadBond(now = Date.now()): Bond {
@@ -66,11 +99,13 @@ export function loadBond(now = Date.now()): Bond {
     const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : d);
     return today(
       {
-        xp: num(b.xp),
+        v: 2,
+        xp: b.v === 2 ? num(b.xp) : upgradeXp(num(b.xp)),
         treats: num(b.treats),
         day: typeof b.day === 'string' ? b.day : base.day,
         fed: num(b.fed),
         won: num(b.won),
+        played: num(b.played),
         drawn: b.drawn === true,
         rps: { win: num(b.rps?.win), lose: num(b.rps?.lose), draw: num(b.rps?.draw) },
         quiz: { right: num(b.quiz?.right), total: num(b.quiz?.total) },
@@ -109,6 +144,12 @@ export function gain(b: Bond, add: { xp?: number; treats?: number }): Bond {
   return { ...b, xp: b.xp + (add.xp ?? 0), treats: Math.min(99, b.treats + (add.treats ?? 0)) };
 }
 
+/** Bond from a game, up to the day's cap. */
+function playXp(b: Bond, n: number): Pick<Bond, 'xp' | 'played'> {
+  const add = Math.max(0, Math.min(n, PLAY_XP_CAP - b.played));
+  return { xp: b.xp + add, played: b.played + add };
+}
+
 export type FeedResult = { ok: true; bond: Bond; levelUp: number | null } | { ok: false; why: 'empty' | 'full' };
 
 export function feed(b0: Bond, now = Date.now()): FeedResult {
@@ -140,7 +181,7 @@ export function playedRps(b0: Bond, result: 'win' | 'lose' | 'draw', now = Date.
   const b = today(b0, now);
   const rps = { ...b.rps, [result]: b.rps[result] + 1 };
   const treat = result === 'win' && b.won < WIN_CAP;
-  return { bond: { ...b, rps, xp: b.xp + 1, treats: treat ? Math.min(99, b.treats + 1) : b.treats, won: treat ? b.won + 1 : b.won }, treat };
+  return { bond: { ...b, rps, ...playXp(b, 1), treats: treat ? Math.min(99, b.treats + 1) : b.treats, won: treat ? b.won + 1 : b.won }, treat };
 }
 
 // ------------------------------------------------------------------ glossary quiz
@@ -150,6 +191,7 @@ export interface QuizTerm {
   tgt: string;
 }
 export interface QuizCard {
+  term: QuizTerm;
   ask: string;
   /** which side is shown: the source term or its translation */
   side: 'src' | 'tgt';
@@ -186,15 +228,18 @@ export function quizPool(terms: { src_term: string; tgt_term: string; status: st
   return out;
 }
 
-export function buildQuiz(pool: QuizTerm[], rnd: () => number = Math.random, n = QUIZ_LEN): QuizCard[] {
+/** `wrong`: terms (lower case) missed before; up to three of them come up first. */
+export function buildQuiz(pool: QuizTerm[], wrong: Record<string, number> = {}, rnd: () => number = Math.random, n = QUIZ_LEN): QuizCard[] {
   if (pool.length < QUIZ_MIN) return [];
-  return shuffle(pool, rnd)
+  const again = shuffle(pool.filter((t) => wrong[t.src.toLowerCase()]), rnd).slice(0, 3);
+  return [...again, ...shuffle(pool.filter((t) => !again.includes(t)), rnd)]
     .slice(0, n)
     .map((t) => {
       const side: 'src' | 'tgt' = rnd() < 0.5 ? 'src' : 'tgt';
       const others = shuffle(pool.filter((p) => p !== t), rnd).slice(0, 3);
       const options = shuffle([t, ...others], rnd);
       return {
+        term: t,
         ask: side === 'src' ? t.src : t.tgt,
         side,
         options: options.map((o) => (side === 'src' ? o.tgt : o.src)),
@@ -210,12 +255,42 @@ export function quizDone(b0: Bond, right: number, total: number, now = Date.now(
     bond: {
       ...b,
       quiz: { right: b.quiz.right + right, total: b.quiz.total + total },
-      xp: b.xp + right * 2,
+      ...playXp(b, right),
       treats: treat ? Math.min(99, b.treats + 1) : b.treats,
       won: treat ? b.won + 1 : b.won,
     },
     treat,
   };
+}
+
+// ------------------------------------------------------------------ matching pairs
+
+export interface PairCard {
+  /** cards with the same number belong together */
+  pair: number;
+  side: 'src' | 'tgt';
+  text: string;
+}
+export const PAIRS = 4;
+/** turns (two cards each) within which a round pays a treat */
+export const PAIR_PAR = 8;
+
+/** Short terms only: a card has room for a few words. */
+export function buildPairs(pool: QuizTerm[], rnd: () => number = Math.random): { cards: PairCard[]; terms: QuizTerm[] } | null {
+  const fits = pool.filter((t) => t.src.length <= 28 && t.tgt.length <= 14);
+  if (fits.length < PAIRS) return null;
+  const terms = shuffle(fits, rnd).slice(0, PAIRS);
+  const cards = terms.flatMap((t, pair): PairCard[] => [
+    { pair, side: 'src', text: t.src },
+    { pair, side: 'tgt', text: t.tgt },
+  ]);
+  return { cards: shuffle(cards, rnd), terms };
+}
+
+export function pairsDone(b0: Bond, turns: number, now = Date.now()): { bond: Bond; treat: boolean } {
+  const b = today(b0, now);
+  const treat = turns <= PAIR_PAR && b.won < WIN_CAP;
+  return { bond: { ...b, ...playXp(b, 4), treats: treat ? Math.min(99, b.treats + 1) : b.treats, won: treat ? b.won + 1 : b.won }, treat };
 }
 
 // ------------------------------------------------------------------ fortune of the day
