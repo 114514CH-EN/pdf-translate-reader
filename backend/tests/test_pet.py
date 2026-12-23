@@ -88,3 +88,12 @@ def test_pose_slots_are_separate():
         c.post("/api/pet/avatar?slot=sleep", files={"file": ("s.png", png, "image/png")})
         c.delete("/api/pet/avatar")
         assert c.get("/api/pet/avatars").json()["slots"] == []
+
+
+def test_the_pet_remembers_across_browsers():
+    with TestClient(app) as c:
+        assert c.get("/api/pet/state").json() == {"rev": 0, "keys": {}}
+        r = c.put("/api/pet/state", json={"keys": {"pdftr.pet.bond": '{"xp": 40}', "other": "x", "pdftr.pet.n": 3}})
+        assert r.status_code == 200 and r.json()["rev"] == 1
+        assert c.get("/api/pet/state").json() == {"rev": 1, "keys": {"pdftr.pet.bond": '{"xp": 40}'}}
+        assert c.put("/api/pet/state", json={}).status_code == 400

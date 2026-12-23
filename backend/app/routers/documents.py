@@ -310,7 +310,7 @@ def _renumber(db, doc_id: int, order: list[int]) -> None:
     db.execute("UPDATE pages SET page_no=-page_no WHERE doc_id=?", (doc_id,))
     for old, new in new_of.items():
         db.execute("UPDATE pages SET page_no=? WHERE doc_id=? AND page_no=?", (new, doc_id, -old))
-    for table in ("blocks", "notes", "highlights"):
+    for table in ("blocks", "notes", "highlights", "cards"):
         db.execute(f"UPDATE {table} SET page_no=-page_no WHERE doc_id=? AND page_no IS NOT NULL", (doc_id,))
         for old, new in new_of.items():
             db.execute(f"UPDATE {table} SET page_no=? WHERE doc_id=? AND page_no=?", (new, doc_id, -old))
@@ -335,6 +335,7 @@ def _rewrite_pages(doc_id: int, order: list[int], drop: int | None = None) -> No
         if drop is not None:
             db.execute("DELETE FROM notes WHERE doc_id=? AND page_no=?", (doc_id, drop))
             db.execute("DELETE FROM highlights WHERE doc_id=? AND page_no=?", (doc_id, drop))
+            db.execute("UPDATE cards SET page_no=NULL WHERE doc_id=? AND page_no=?", (doc_id, drop))
             db.execute("DELETE FROM pages WHERE doc_id=? AND page_no=?", (doc_id, drop))  # its blocks go with it
         _renumber(db, doc_id, order)
     # everything cached per page number is stale now

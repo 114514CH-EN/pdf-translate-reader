@@ -88,6 +88,7 @@ const PURPOSE_LABELS: Record<string, string> = {
   lookup: '划词查询',
   glossary: '术语抽取',
   polish: '一致性润色',
+  study: '公式卡和自测题',
   test: '连接测试',
   other: '其他',
 };

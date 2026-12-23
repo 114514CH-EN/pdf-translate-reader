@@ -6384,3 +6384,33 @@ h4.art-h {
 .split.is-paged .translation-pane,
 .split.is-paged .pdf-pane *,
 .split.is-paged .translation-pane * { touch-action: none; }
+
+/* ===== 复习: where it is opened from (the window itself: components/review/review.css) ===== */
+.lib-count.is-waiting { background: var(--accent); color: var(--accent-ink); }
+.formula-ask,
+.art-formula { cursor: pointer; }
+.formula-ask:hover { background: var(--accent-soft); border-radius: 3px; }
+.home-review {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: -14px 0 40px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+.home-review > div { min-width: 0; flex: 1; }
+.home-review strong { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.home-review div > span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.home-review-pile { position: relative; flex: none; width: 46px; height: 38px; }
+.home-review-pile i {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 28px;
+  background: var(--panel);
+  border-radius: 2px;
+  box-shadow: 0 0 0 0.5px rgb(var(--shadow-rgb) / 0.3), 0 1px 2px rgb(var(--shadow-rgb) / 0.12);
+  translate: 0 calc((5 - var(--i)) * 2px);
+  z-index: var(--i);
+}
+.home-review-pile i:last-child::after { content: ''; position: absolute; inset: 7px 0 auto; height: 1px; background: #d9534a; opacity: 0.6; }

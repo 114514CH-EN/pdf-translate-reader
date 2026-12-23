@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDocStore } from '../stores/doc';
 import { useViewStore } from '../stores/view';
+import { useReviewStore } from '../stores/review';
 import { Icon } from './Icon';
 import { withTransition } from '../lib/transition';
 import { getLang, setLang } from '../lib/i18n';
@@ -57,6 +58,8 @@ export function DocumentTabs() {
     };
   }, [libOpen]);
 
+  const openReview = useReviewStore((s) => s.openToday);
+  const waiting = useReviewStore((s) => s.today?.cards.length ?? 0);
   const onPick = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
@@ -134,7 +137,7 @@ export function DocumentTabs() {
                     <button
                       type="button"
                       className="icon-btn danger-hover"
-                      title="永久删除（含译文、笔记、术语）"
+                      title="永久删除（含译文、笔记、术语和复习卡片）"
                       aria-label={`删除 ${d.title}`}
                       onClick={() => setConfirmId(id)}
                     >
@@ -147,6 +150,14 @@ export function DocumentTabs() {
           </div>
         )}
       </div>
+
+      {documents.length > 0 && (
+        <button type="button" className="btn btn-ghost btn-sm review-tab" title="复习：术语、公式、划过的句子和答错的题，快忘的时候再看一眼" onClick={() => void openReview()}>
+          <Icon name="cards" size={15} />
+          复习
+          {waiting > 0 && <span className="lib-count is-waiting">{waiting}</span>}
+        </button>
+      )}
 
       <div className="doc-tabs-scroll" role="tablist">
         {tabs.map((doc) => {

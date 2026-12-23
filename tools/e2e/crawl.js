@@ -11,7 +11,7 @@ const DOCS = process.argv.slice(3);
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 850 } });
-  const p = await ctx.newPage(); const errs = [];
+  await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } })); const p = await ctx.newPage(); const errs = [];
   let where = 'start';
   p.on('pageerror', e => errs.push(`[${where}] pageerror: ${e.message.slice(0, 200)}`));
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(`[${where}] console: ${m.text().slice(0, 200)}`); });

@@ -59,8 +59,17 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 
 **Reading assistant**
 - Configured with its own model, separately from translation. It answers from the document and cites pages like `[p3]`, which you can click to jump to
-- One click to "explain" a selected passage or "walk through" a formula; "summarise this page" and "quiz me on this page"
+- One click to "explain" a selected passage or "walk through" a formula; "summarise this page" and "test this page"; formula cards for the page
 - Formulas in answers are rendered with KaTeX; supports DeepSeek V4 thinking mode, with the reasoning available to expand
+
+**Review**
+- **A daily round** (Review in the tab bar or on the home page): terms, highlighted passages, formulas and missed questions as a stack of cards that come back just before you would forget them, a few minutes a day. The answer is folded under the question: Space opens it, then "forgot / with effort / remembered". The open FSRS algorithm decides when a card comes next
+- Terms and highlights need no work: a few join each day from the documents of the last three weeks, terms with the sentence they are used in. Edit the glossary and the card follows
+- **Formula cards**: select a formula (or click a formula block) and get a card that says what each quantity is, why the formula is needed and why it looks as it does, next to a picture of the original to check it against. You can edit it
+- **Questions about a page**: multiple choice and open ones. They stay with the page, so doing them again is free; the ones you miss join the daily round
+- Only writing formula cards and new questions calls the assistant's model. Reviewing costs nothing, and the records stay in the database on your computer
+
+![The daily round, with 小页 standing on the cards](docs/img/review.png)
 
 **Desktop pet edition (小页)**
 - A second interface for the same app: the reading assistant becomes a small pet that opens a chat bubble when clicked and pops up when you ask about selected text
@@ -79,7 +88,9 @@ The interface can be switched between Chinese and English (EN in the tab strip);
   - Glossary quiz: five multiple-choice questions from the document's own glossary, with no AI calls; for a missed term it takes you to where it stands in the text
 - After you stay on a page for a few seconds, it offers to explain the formulas, tables or long passages it sees there (can be turned off)
 - The default look is 小页, a folded sheet of paper drawn for this project
-- Its notebook: 24 bookmarks to find (a focus round or the day's goal turns one up; each has a small fact on its back) and a diary of what you read. It reads along while you focus, leads a one-minute eye break, plays matching pairs with the document's glossary, asks missed terms again first, and dresses up on festivals. 15 bond levels. All of it stays in this browser
+- Its notebook: 24 bookmarks to find (a focus round or the day's goal turns one up; each has a small fact on its back) and a diary of what you read. It reads along while you focus, leads a one-minute eye break, plays matching pairs with the document's glossary, sends missed terms to the daily review, and dresses up on festivals. 15 bond levels
+- It asks once a day whether you want to go through your cards, stands on the stack while you answer, and gets a treat at the end
+- What it remembers stays in this browser, with a copy in `data/` on your computer: after clearing the browser, or in another one, it still knows you
 
 ![Desktop pet: reading aloud, catching a selection, the right-click menu](docs/img/pet.png)
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useViewStore } from '../stores/view';
 import type { DocumentRow } from '../types';
 import { useDocStore } from '../stores/doc';
+import { useReviewStore } from '../stores/review';
 import { Icon } from './Icon';
 import { withTransition } from '../lib/transition';
 import { IMPORT_ACCEPT } from '../lib/files';
@@ -24,6 +25,34 @@ function ago(v: string | null): string {
   if (days === 1) return '昨天打开过';
   if (days < 30) return `${days} 天前打开过`;
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} 打开过`;
+}
+
+/** Today's cards, one line between what is being read and the library. */
+function ReviewStrip() {
+  const today = useReviewStore((s) => s.today);
+  const openToday = useReviewStore((s) => s.openToday);
+  if (!today || (!today.cards.length && !today.learning)) return null;
+  const n = today.cards.length;
+  return (
+    <section className="home-review" aria-label="复习">
+      <span className="home-review-pile" aria-hidden="true">
+        {Array.from({ length: Math.min(6, Math.max(1, n)) }, (_, i) => (
+          <i key={i} style={{ ['--i' as string]: i }} />
+        ))}
+      </span>
+      <div>
+        <strong>{n ? `今天有 ${n} 张卡片` : '今天的复习做完了'}</strong>
+        <span>
+          {n
+            ? `大约 ${Math.max(1, Math.round((n * 12) / 60))} 分钟${today.done ? `，已经做了 ${today.done} 张` : ''}`
+            : `在记 ${today.learning} 张${today.ahead[0]?.n ? `，明天 ${today.ahead[0].n} 张` : ''}`}
+        </span>
+      </div>
+      <button type="button" className={`btn${n ? ' btn-primary' : ''}`} onClick={() => void openToday()}>
+        {n ? '开始复习' : '看看'}
+      </button>
+    </section>
+  );
 }
 
 export default function HomeView() {
@@ -175,6 +204,8 @@ export default function HomeView() {
             </div>
           </div>
         </section>
+
+        <ReviewStrip />
 
         <section className="home-lib" aria-label="全部文档">
           <div className="home-head">

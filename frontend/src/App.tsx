@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.23-5';
+const EXPECTED_BACKEND = '2026.12.23-6';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -30,6 +30,7 @@ import { useDocStore } from './stores/doc';
 import { pagedKind, useViewStore } from './stores/view';
 import { useTranslationStore } from './stores/translation';
 import { useSettingsStore } from './stores/settings';
+import { useReviewStore } from './stores/review';
 import { TOOLBAR_EVENT, actionFor, comboFromEvent, resolveShortcuts } from './lib/shortcuts';
 import { applyEinkPages, applyPageTone, applyTheme, nextTheme, type PageTone, type ThemeMode } from './lib/theme';
 import { isPetMode } from './pet/mode';
@@ -38,8 +39,10 @@ import { isPetMode } from './pet/mode';
 // loaded when first needed: the PDF engine (pdf.js, ≈400 KB) and the settings window
 const PdfPane = lazy(() => import('./components/PdfPane').then((m) => ({ default: m.PdfPane })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const ReviewWindow = lazy(() => import('./components/review/ReviewWindow').then((m) => ({ default: m.ReviewWindow })));
 const PetAssistant = lazy(() =>
-  import('./pet/PetAssistant').then((m) => ({ default: m.PetAssistant })),
+  // it wakes up with its memory (pet/keep.ts), not a moment before it
+  Promise.all([import('./pet/PetAssistant'), import('./pet/keep').then((m) => m.recall())]).then(([m]) => ({ default: m.PetAssistant })),
 );
 
 function Toasts() {
@@ -75,6 +78,7 @@ export default function App() {
   const homeOpen = useViewStore((s) => s.homeOpen);
   const focusMode = useViewStore((s) => s.focusMode);
   const loadDocuments = useDocStore((s) => s.loadDocuments);
+  const reviewing = useReviewStore((s) => s.view !== null);
   const openDocument = useDocStore((s) => s.openDocument);
 
   const mode = useViewStore((s) => s.mode);
@@ -129,6 +133,9 @@ export default function App() {
   // initial load
   useEffect(() => {
     void loadDocuments();
+    // how many cards are waiting (the count on 复习): after the page itself, it is in no hurry
+    const t = window.setTimeout(() => void useReviewStore.getState().refresh(), 1500);
+    return () => window.clearTimeout(t);
   }, [loadDocuments]);
 
   // when a doc becomes active, refresh detail + reset per-doc state
@@ -494,6 +501,11 @@ export default function App() {
         <Suspense fallback={null}>
           <SettingsModal />
         </Suspense>
+        {reviewing && (
+          <Suspense fallback={null}>
+            <ReviewWindow />
+          </Suspense>
+        )}
         <PaperSearch />
         <CitationHover />
         <SelectionToolbar />

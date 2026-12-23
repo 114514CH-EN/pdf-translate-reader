@@ -492,10 +492,10 @@ function BlockView({ block, zoom, docId, pageNo, editMode, hovered, failed, hasB
           pad={block.type === 'table' ? 1 : block.type === 'formula' && cropBox ? 0 : 1.5}
         />
         <div
-          className={cls(['orig', block.type === 'formula' ? (editMode ? 'formula-editable' : '') : 'untranslated'])}
+          className={cls(['orig', block.type === 'formula' ? (editMode ? 'formula-editable' : 'formula-ask') : 'untranslated'])}
           data-block-id={block.id}
           style={box}
-          title={side === 'src' ? (editMode && textual ? '点一下可以修改原文' : undefined) : block.type === 'formula' ? (editMode ? '点一下可以改写这个公式' : '公式（保持原样）') : editMode && textual ? '尚未翻译：点一下可以自己写译文' : '尚未翻译（显示原文）'}
+          title={side === 'src' ? (editMode && textual ? '点一下可以修改原文' : undefined) : block.type === 'formula' ? (editMode ? '点一下可以改写这个公式' : '公式：点一下可以讲解，或做成卡片') : editMode && textual ? '尚未翻译：点一下可以自己写译文' : '尚未翻译（显示原文）'}
           onClick={textual ? select : editFormula}
           {...hover}
         />

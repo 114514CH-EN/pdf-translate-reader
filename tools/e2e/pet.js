@@ -8,7 +8,7 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', TITLE = 'signals-notes', SHOTS = 
   const b = await chromium.launch(); let bad = 0; const errs = [];
   const check = (n, ok, got = '') => { if (!ok) bad++; console.log(ok ? 'ok ' : 'BAD', n, ok ? '' : JSON.stringify(got)); };
   const open = async (when, seed = {}, size = { width: 1280, height: 800 }) => {
-    const ctx = await b.newContext({ viewport: size, timezoneId: 'Europe/London', deviceScaleFactor: 2 }); const p = await ctx.newPage();
+    const ctx = await b.newContext({ viewport: size, timezoneId: 'Europe/London', deviceScaleFactor: 2 }); await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } })); await ctx.route('**/api/review/today*', (r) => r.fulfill({ status: 200, json: { day: '', cards: [], due: 0, fresh: 0, done: 0, streak: 0, ahead: [], learning: 0, prefs: { per_day: 20, new_per_day: 6 } } })); const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && !/summary/.test(r.url())) errs.push(`${r.status()} ${r.url()}`); });
     await p.clock.install({ time: new Date(when) });
     await p.addInitScript(([tabs, seed]) => { if (sessionStorage.seeded) return; sessionStorage.seeded = '1'; localStorage.setItem('pdftr.openTabs', tabs); localStorage.setItem('pdftr.pet.pos', '{"ratio":0.5}'); for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); }, [JSON.stringify([DOC]), seed]);
@@ -71,7 +71,7 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', TITLE = 'signals-notes', SHOTS = 
     check('all pairs found', /次就全找到了/.test(await p.locator('.pet-play').innerText()), await p.locator('.pet-play').innerText()); await p.keyboard.press('Escape');
     await menu(p, '考术语'); await p.waitForTimeout(400); await pass(p, 400); let wrong = '';
     for (let i = 0; i < 5; i++) { const ask = (await p.locator('.pet-quiz-ask').innerText()).trim(); const opts = await p.locator('.pet-quiz-option').allInnerTexts(); const good = opts.findIndex((o) => o.trim() === mate.get(ask)); const k = i === 0 ? (good + 1) % opts.length : good; if (i === 0) { const t = terms.find((t) => t.src_term === ask || t.tgt_term === ask); wrong = t.src_term; } await p.locator('.pet-quiz-option').nth(k).click(); await p.locator('.pet-play-choices .primary').click(); if (terms.length < 5 && i === terms.length - 1) break; }
-    check('the missed term is shown again', (await p.locator('.pet-missed').innerText()).includes(wrong)); check('and remembered', (await album(p)).wrong[wrong.toLowerCase()] === 2, (await album(p)).wrong); await shot(p, 'quiz');
+    check('the missed term is shown again', (await p.locator('.pet-missed').innerText()).includes(wrong)); const weak = await p.evaluate(() => fetch('/api/review/weak-terms').then((r) => r.json())); check('and remembered', weak.includes(wrong.toLowerCase()), weak); await shot(p, 'quiz');
     await p.getByText('再来一轮').click(); await p.waitForTimeout(400); await pass(p, 300); const first = (await p.locator('.pet-quiz-ask').innerText()).trim(); check('and asked first next time', first === wrong || first === mate.get(wrong), first); await ctx.close(); }
 
   for (const [when, id, words] of [['2026-12-25T10:00:00', 'xmas', '圣诞快乐'], ['2027-02-06T10:00:00', 'spring', '过年好'], ['2027-03-14T10:00:00', 'pi', '圆周率日'], ['2027-09-15T19:00:00', 'moon', '中秋快乐']]) {

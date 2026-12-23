@@ -6,7 +6,7 @@ const [B = 'http://127.0.0.1:8780', LONG = '5', LONG_T = 'long300', SHORT = '1',
 (async () => {
   const b = await chromium.launch(); let bad = 0; const errs = [];
   const mk = async (ui = '/') => {
-    const ctx = await b.newContext({ viewport: { width: 1500, height: 900 } }); const p = await ctx.newPage();
+    const ctx = await b.newContext({ viewport: { width: 1500, height: 900 } }); await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } })); const p = await ctx.newPage();
     p.on('pageerror', e => errs.push(e.message.slice(0, 200)));
     p.on('response', r => { if (r.status() >= 400 && !/summary/.test(r.url())) errs.push(r.status() + ' ' + r.url()); });
     await p.goto(B + ui); await p.evaluate((ids) => localStorage.setItem('pdftr.openTabs', ids), JSON.stringify([SHORT, LONG])); await p.reload(); await p.waitForTimeout(1800);

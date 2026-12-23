@@ -1,0 +1,99 @@
+// 复习: the daily round, forgetting and undoing, all cards, formula cards, questions of a page,
+// the pet on the stack, and its memory across browsers.
+//   node tools/e2e/review.js http://127.0.0.1:8780 <doc id> [screenshot folder]
+// The document needs a glossary of 4+ terms that occur in it. The assistant must be set up with a
+// stand-in model: 公式卡 and 本页自测 each call it once.
+const { chromium } = require('playwright');
+const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(2);
+(async () => {
+  const b = await chromium.launch(); let bad = 0; const errs = [];
+  const check = (n, ok, got = '') => { if (!ok) bad++; console.log(ok ? 'ok ' : 'BAD', n, ok ? '' : JSON.stringify(got)); };
+  const open = async (path = '/', seed = {}, state = null) => {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 820 } });
+    if (!state) await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } }));
+    const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+    p.on('response', (r) => { if (r.status() >= 400 && !/summary/.test(r.url())) errs.push(`${r.status()} ${r.url()}`); });
+    await p.addInitScript(([doc, seed]) => { if (sessionStorage.seeded) return; sessionStorage.seeded = '1'; localStorage.setItem('pdftr.openTabs', JSON.stringify([doc])); for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v); }, [DOC, seed]);
+    await p.goto(B + path); await p.locator('.doc-tab').first().waitFor(); await p.waitForTimeout(2600);
+    return { ctx, p };
+  };
+  const get = (p, u) => p.evaluate((u) => fetch(u).then((r) => r.json()), u);
+  const day = (p) => p.evaluate(() => { const d = new Date(Date.now() - 4 * 3600e3); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
+  const key = async (p, k, ms = 330) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
+  const word = (p) => p.locator('.rv-card .rv-front').innerText();
+
+  let cleanup = async () => undefined;
+  { // ---- the daily round ----
+    const { ctx, p } = await open('/');
+    // a glossary of its own (words of the document), everything else put aside for the time being
+    const send = (m, u, body) => p.evaluate(([m, u, body]) => fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json()), [m, u, body]);
+    const others = (await get(p, '/api/review/cards')).filter((c) => c.state === 'on'); for (const c of others) await send('PUT', `/api/review/cards/${c.id}`, { state: 'off' });
+    const known = new Set((await get(p, `/api/glossary?doc_id=${DOC}`)).flatMap((t) => t.src_term.toLowerCase().split(/\s+/)));
+    const pages = await Promise.all([1, 2, 3].map((n) => get(p, `/api/documents/${DOC}/pages/${n}/blocks`)));
+    const words = [...new Set(pages.flatMap((g) => g.blocks ?? []).filter((k) => k.type === 'paragraph').flatMap((k) => k.text.toLowerCase().match(/\b[a-z]{7,}\b/g) ?? []))].filter((w) => !known.has(w)).slice(0, 5);
+    const made = []; for (const w of words) made.push(await send('POST', '/api/glossary', { doc_id: DOC, src_term: w, tgt_term: `译${w}`, status: 'approved' }));
+    cleanup = async (p) => { await p.evaluate(async ([made, others]) => { for (const t of made) await fetch(`/api/glossary/${t}`, { method: 'DELETE' }); for (const c of others) await fetch(`/api/review/cards/${c}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"state":"on"}' }); }, [made.map((t) => t.id), others.map((c) => c.id)]); };
+    await send('PUT', '/api/review/prefs', { per_day: 100, new_per_day: 30 });
+    await p.reload(); await p.waitForTimeout(2800);
+    const today = await get(p, `/api/review/today?day=${await day(p)}`); check('terms join by themselves, with their sentence', words.length === 5 && words.every((w) => today.cards.some((c) => c.front === w && c.context.toLowerCase().includes(w))), today.cards.map((c) => c.front)); const doneBefore = today.done;
+    const badge = await p.locator('.review-tab .lib-count').innerText().catch(() => ''); check('the tab says how many', Number(badge) >= 1, badge);
+    await p.click('.review-tab'); await p.locator('.rv-card').waitFor(); await p.waitForTimeout(400); await shot(p, 'front');
+    const first = await word(p); const total = Number(/共 (\d+) 张/.exec(await p.locator('.rv-count').innerText())[1]);
+    check('the answer is folded away', await p.locator('.rv-back').innerText().catch(() => '') === '' && await p.locator('.rv-grades').count() === 0);
+    const before = await p.locator('.rv-word, .rv-passage').first().boundingBox();
+    await key(p, 'Space', 500); const after = await p.locator('.rv-word, .rv-passage').first().boundingBox();
+    check('it unfolds below; the question stays where it is', (await p.locator('.rv-back').innerText()).length > 0 && Math.abs(before.y - after.y) < 1, [before.y, after.y]); await shot(p, 'back');
+    await key(p, '1', 450); check('the next card comes', await word(p) !== first && /第 2 张/.test(await p.locator('.rv-count').innerText()), await p.locator('.rv-count').innerText());
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(500); check('undo brings the last one back', await word(p) === first, await word(p));
+    const again = await get(p, '/api/review/today?day=' + await day(p)); check('and takes the answer back', again.cards.some((c) => first.includes(c.front ?? c.name ?? c.q)), first);
+    await key(p, 'Space'); await key(p, '1', 450);
+    let seen = 1; let came = false; for (let i = 0; i < total + 5 && await p.locator('.rv-card').count(); i++) { if (/刚才忘的/.test(await p.locator('.rv-count').innerText())) { came = (await word(p)) === first; } else seen += 1; await key(p, 'Space', 130); await key(p, '3'); }
+    check('a forgotten card comes round again', came); check('every card was asked once', seen === total, [seen, total]);
+    await p.waitForTimeout(500); check('the round ends with a word', /做完了/.test(await p.locator('.rv-end').innerText()) && /忘了的 1 张/.test(await p.locator('.rv-end').innerText()), await p.locator('.rv-end').innerText()); await shot(p, 'end');
+    const t = await get(p, '/api/review/today?day=' + await day(p)); check('it comes back tomorrow, the others later', t.ahead[0].n >= 1 && t.done - doneBefore === total, [t.ahead[0], t.done, total]);
+    await p.getByText('看全部卡片').click(); await p.locator('.rv-row').first().waitFor(); const rows = await p.locator('.rv-row').count(); check('all cards are listed', rows >= total, rows);
+    const name = (await p.locator('.rv-row-title').first().innerText()).trim(); await p.locator('.rv-all .home-search input').fill(name); await p.waitForTimeout(150); check('and can be searched', await p.locator('.rv-row').count() >= 1 && await p.locator('.rv-row').count() <= rows);
+    await p.locator('.rv-row').first().click(); await p.getByText('不再问这张').click(); await p.waitForTimeout(300); check('one can be put aside', (await p.locator('.rv-row-when').first().innerText()) === '不再问'); await shot(p, 'all');
+    await p.getByText('重新开始问').click(); await p.waitForTimeout(300);
+    await p.locator('.rv-row-do').getByText(/看原文第/).click(); await p.waitForTimeout(900); check('and shows where it is from', await p.locator('.rv').count() === 0 && await p.locator('.pdf-page').count() > 0);
+    await ctx.close(); }
+
+  { // ---- formula cards and questions ----
+    const { ctx, p } = await open('/');
+    const sel = await p.evaluate(() => { const s = [...document.querySelectorAll('.pdf-page .textLayer span')].map((e) => e.getBoundingClientRect()).find((r) => r.top > 150 && r.top < 600 && r.width > 120); return s && [Math.round(s.left), Math.round(s.top + s.height / 2), Math.round(s.width)]; });
+    check('there is text to select', !!sel);
+    await p.evaluate(() => { const s = [...document.querySelectorAll('.pdf-page .textLayer span')].find((e) => e.getBoundingClientRect().top > 150 && e.getBoundingClientRect().width > 120); s.textContent = 'fs = 2 B'; });
+    await p.mouse.move(sel[0] + 1, sel[1]); await p.mouse.down(); await p.mouse.move(sel[0] + sel[2] + 30, sel[1], { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(300);
+    await p.locator('.sel-bar [aria-label=做成公式卡]').click(); await p.waitForTimeout(300); check('says that it is writing', await p.locator('.rv-card.is-writing').count() === 1);
+    await p.locator('.rv-parts').waitFor(); await p.waitForTimeout(300); const card = await p.locator('.rv-card').innerText();
+    check('what each quantity is, why, and why this way', /为什么需要它/.test(card) && /为什么是这个样子/.test(card) && await p.locator('.rv-parts dt .katex').count() >= 1); check('with the formula as printed', await p.locator('.rv-print img').evaluate((i) => i.complete && i.naturalWidth > 10)); await shot(p, 'formula');
+    await p.getByText('改内容').click(); await p.locator('.rv-form input').first().fill('改过的名字'); await p.getByRole('button', { name: '保存' }).click(); await p.waitForTimeout(400); check('it can be put right by hand', (await p.locator('.rv-word').innerText()) === '改过的名字');
+    await p.locator('.rv-go').click(); await p.waitForTimeout(400);
+    await p.locator('.quick-row').getByText('本页自测').click(); await p.locator('.rv-options, .rv-question').first().waitFor(); await p.waitForTimeout(300);
+    const n = Number(/共 (\d+) 张/.exec(await p.locator('.rv-count').innerText())[1]); await shot(p, 'question');
+    for (let i = 0; i < n; i++) { if (await p.locator('.rv-options button').count()) { const card = (await get(p, `/api/documents/${DOC}/quiz?page_no=${await p.evaluate(() => Number(/第 (\d+) 页/.exec(document.querySelector('.rv-head h1').textContent)[1]))}`)).cards.slice(-n)[i]; await key(p, String(i === 0 ? ((card.answer + 1) % card.options.length) + 1 : card.answer + 1), 250); if (i === 0) check('a wrong choice shows the right one', await p.locator('.rv-options .is-wrong').count() === 1 && await p.locator('.rv-options .is-right').count() === 1); await key(p, 'Enter'); } else { await key(p, 'Space', 200); await key(p, '3'); } }
+    await p.waitForTimeout(300); check('the result', new RegExp(`${n} 道题，答对 ${n - 1} 道`).test(await p.locator('.rv-end h2').innerText()), await p.locator('.rv-end').innerText());
+    let calls = 0; p.on('request', (r) => { if (r.method() === 'POST' && /\/quiz$/.test(r.url())) calls++; });
+    await key(p, 'Escape'); await p.locator('.quick-row').getByText('本页自测').click(); await p.locator('.rv-question').waitFor(); check('doing them again calls no model', calls === 0, calls); await key(p, 'Escape');
+    await ctx.close(); }
+
+  { // ---- the pet ----
+    const looks = JSON.stringify({ kind: 'builtin', url: '/pet/page.svg', size: 110, faces: 'front', poses: {}, tint: 'white' });
+    const { ctx, p } = await open('/pet', { 'pdftr.pet.appearance': looks, 'pdftr.pet.album': JSON.stringify({ hello: '2020-01-01', dress: false }), 'pdftr.pet.climb': 'on' });
+    await p.locator('.pet-hit').click({ button: 'right' }); await p.getByText('今日复习').click(); await p.locator('.rv').waitFor(); await p.waitForTimeout(500);
+    if (await p.getByText('再来 10 张').count()) await p.getByText('再来 10 张').click();
+    if (await p.locator('.rv-deck').count()) {
+      await p.waitForTimeout(2300); const deck = await p.locator('.rv-deck').boundingBox(); const pet = await p.locator('.pet').boundingBox();
+      check('it stands on the stack', Math.abs(pet.y + pet.height - deck.y) < 16 && pet.x > deck.x && pet.x < deck.x + deck.width, [pet, deck]); await shot(p, 'pet');
+    } else console.log('--  no card left for the pet to stand on');
+    await key(p, 'Escape', 1500); check('and comes down again', await p.locator('.rv').count() === 0 && (await p.locator('.pet').boundingBox()).y > 500);
+    await ctx.close();
+    // ---- its memory ----
+    const one = await open('/pet', { 'pdftr.pet.appearance': looks, 'pdftr.pet.bond': JSON.stringify({ v: 2, xp: 777, treats: 3, charm: 'none' }), 'pdftr.pet.album': JSON.stringify({ hello: '2020-01-01' }) }, true);
+    await one.p.waitForTimeout(7500); await one.ctx.close();
+    const two = await open('/pet', {}, true); check('another browser knows the same pet', JSON.parse(await two.p.evaluate(() => localStorage.getItem('pdftr.pet.bond') ?? '{}')).xp >= 777, await two.p.evaluate(() => localStorage.getItem('pdftr.pet.bond')));
+    await cleanup(two.p); await two.p.evaluate(() => fetch('/api/review/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"per_day":20,"new_per_day":6}' })); await two.ctx.close(); }
+  check('no errors', !errs.length, errs);
+  await b.close(); console.log(bad ? `${bad} BAD` : 'all ok'); process.exit(bad ? 1 : 0);
+})();

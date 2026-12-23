@@ -3,6 +3,8 @@ import { api } from '../api/client';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
 import { useHighlightStore } from '../stores/highlights';
+import { useReviewStore } from '../stores/review';
+import { useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { AssistantMode, Highlight, HighlightColor } from '../types';
 import { isPetMode, summonPet } from '../pet/mode';
@@ -32,6 +34,13 @@ interface Sel {
   rects: number[][] | null;
   /** viewport box of the selection */
   box: { left: number; top: number; bottom: number; right: number };
+}
+
+/** a formula of the page that was clicked: its text cannot be selected, it is a picture of the original */
+interface Formula {
+  id: string;
+  text: string;
+  pageNo: number;
 }
 
 type Panel = null | 'lookup' | 'term' | 'note';
@@ -77,6 +86,31 @@ function rangeRects(range: Range, page: HTMLElement, zoom: number): number[][] {
   return out.map((r) => r.map((v) => Math.round(v * 100) / 100));
 }
 
+/** The formula block under the pointer, if any, and where it is on screen. */
+function formulaAt(target: HTMLElement, x: number, y: number): { f: Formula; box: Sel['box'] } | null {
+  const view = useViewStore.getState();
+  if (view.editMode || target.closest('button, a, input, .sel-card')) return null;
+  const pages = useTranslationStore.getState().pages;
+  const el = target.closest<HTMLElement>('[data-block-id]');
+  const sheet = target.closest<HTMLElement>('[data-page-no]');
+  const page = pages[Number(sheet?.dataset.pageNo)];
+  if (!sheet || !page?.loaded) return null;
+  if (el) {
+    const b = page.blocks.find((k) => String(k.id) === el.dataset.blockId);
+    return b?.type === 'formula' ? { f: { id: String(b.id), text: b.text, pageNo: Number(sheet.dataset.pageNo) }, box: el.getBoundingClientRect() } : null;
+  }
+  if (!sheet.matches('.pdf-page')) return null;
+  const r = sheet.getBoundingClientRect();
+  const px = (x - r.left) / view.zoom;
+  const py = (y - r.top) / view.zoom;
+  const b = page.blocks.find((k) => k.type === 'formula' && px >= k.bbox[0] && px <= k.bbox[2] && py >= k.bbox[1] && py <= k.bbox[3]);
+  if (!b) return null;
+  const [x0, y0, x1, y1] = b.bbox.map((v) => v * view.zoom);
+  return { f: { id: String(b.id), text: b.text, pageNo: Number(sheet.dataset.pageNo) }, box: { left: r.left + x0, top: r.top + y0, right: r.left + x1, bottom: r.top + y1 } };
+}
+
+const WORDS_ONLY = /^[\p{L}\s'’-]+$/u;
+
 function plainFirstLine(md: string): string {
   const line = md.split('\n').find((l) => l.trim() && !l.startsWith('#')) ?? '';
   const bold = /\*\*([^*]+)\*\*/.exec(line);
@@ -95,6 +129,7 @@ export function SelectionToolbar() {
 
   const [sel, setSel] = useState<Sel | null>(null);
   const [hl, setHl] = useState<Highlight | null>(null); // highlight being edited
+  const [formula, setFormula] = useState<Formula | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [lookup, setLookup] = useState<{ loading: boolean; md: string; error: string }>({ loading: false, md: '', error: '' });
   const [term, setTerm] = useState({ src: '', tgt: '' });
@@ -106,6 +141,7 @@ export function SelectionToolbar() {
     setAnchor(null);
     setSel(null);
     setHl(null);
+    setFormula(null);
     setPanel(null);
     setActiveHl(null);
     setLookup({ loading: false, md: '', error: '' });
@@ -141,6 +177,7 @@ export function SelectionToolbar() {
                 );
               if (hit) {
                 setSel(null);
+                setFormula(null);
                 setHl(hit);
                 setNote(hit.note);
                 setPanel('note');
@@ -152,6 +189,16 @@ export function SelectionToolbar() {
                 return;
               }
             }
+          }
+          const at = e instanceof MouseEvent && e.button === 0 && e.target instanceof HTMLElement && paneOf(e.target) ? formulaAt(e.target, e.clientX, e.clientY) : null;
+          if (at) {
+            setSel(null);
+            setHl(null);
+            setPanel(null);
+            setActiveHl(null);
+            setFormula(at.f);
+            setAnchor({ left: at.box.left, top: at.box.top, bottom: at.box.bottom, right: at.box.right });
+            return;
           }
           if (!cardRef.current?.contains(document.activeElement)) close();
           return;
@@ -166,6 +213,7 @@ export function SelectionToolbar() {
         const rects = page ? rangeRects(range, page, z) : null;
         const b = range.getBoundingClientRect();
         setHl(null);
+        setFormula(null);
         setActiveHl(null);
         setPanel(null);
         setLookup({ loading: false, md: '', error: '' });
@@ -198,10 +246,10 @@ export function SelectionToolbar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom]);
 
-  if (!docId || !anchor || (!sel && !hl)) return null;
+  if (!docId || !anchor || (!sel && !hl && !formula)) return null;
 
-  const text = sel?.text ?? hl?.text ?? '';
-  const pageNo = sel?.pageNo ?? hl?.page_no ?? 1;
+  const text = sel?.text ?? hl?.text ?? formula?.text ?? '';
+  const pageNo = sel?.pageNo ?? hl?.page_no ?? formula?.pageNo ?? 1;
   const isShort = text.split(/\s+/).length <= 3 && text.length <= 40;
 
   const doLookup = async () => {
@@ -228,6 +276,16 @@ export function SelectionToolbar() {
       return;
     }
     void useChatStore.getState().send(label, pageNo, { mode, quote: text });
+  };
+
+  /** 公式卡 of what is selected (or of the formula that was clicked) */
+  const makeCard = () => {
+    const rects = sel?.pane === 'src' ? sel.rects : null; // only on the original does the place show the formula itself
+    const bbox = rects && [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
+    const req = formula ? { page_no: pageNo, block_id: formula.id } : { page_no: pageNo, text, ...(bbox ? { bbox } : {}) };
+    close();
+    window.getSelection()?.removeAllRanges();
+    void useReviewStore.getState().makeFormula(docId, req);
   };
 
   const doHighlight = async (color: HighlightColor, withNote = false) => {
@@ -294,6 +352,18 @@ export function SelectionToolbar() {
         if (!t.closest('input, textarea, select')) e.preventDefault();
       }}
     >
+      {formula && (
+        <div className="sel-bar">
+          <button type="button" className="sel-btn" title="让阅读助手讲解公式 / 推导" onClick={() => void ask('formula')}>
+            <Icon name="sigma" size={14} />
+            讲公式
+          </button>
+          <button type="button" className="sel-btn" title="每个量是什么、为什么需要它、为什么是这个样子，写成一张卡片，以后定期拿出来问你" onClick={makeCard}>
+            <Icon name="cards" size={14} />
+            做成公式卡
+          </button>
+        </div>
+      )}
       {sel && (
         <div className="sel-bar">
           <button type="button" className="sel-btn" title={isShort ? '查词（语境释义）' : '翻译选中内容'} onClick={() => void doLookup()}>
@@ -308,6 +378,11 @@ export function SelectionToolbar() {
             <Icon name="sigma" size={14} />
             讲公式
           </button>
+          {!WORDS_ONLY.test(text) && (
+            <button type="button" className="sel-btn icon-only" title="做成公式卡" aria-label="做成公式卡" onClick={makeCard}>
+              <Icon name="cards" size={14} />
+            </button>
+          )}
           {sel.rects && (
             <>
               <span className="sel-sep" />

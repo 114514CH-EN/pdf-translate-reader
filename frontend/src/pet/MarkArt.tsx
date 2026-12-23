@@ -457,3 +457,18 @@ export function LittleBook() {
     </svg>
   );
 }
+
+/** Today's cards, held out while it asks whether you want to go through them. */
+export function CardFan() {
+  return (
+    <svg className="pet-fan" viewBox="0 0 60 34" aria-hidden="true">
+      {[-16, 0, 16].map((r) => (
+        <g key={r} transform={`rotate(${r} 30 60)`}>
+          <rect x="17" y="6" width="26" height="19" rx="1.2" className="pet-book-page" />
+          <path d="M17 11.500h26" className="pet-fan-rule" />
+          <path d="M20.500 15.500h16M20.500 19h11" className="pet-book-line" />
+        </g>
+      ))}
+    </svg>
+  );
+}

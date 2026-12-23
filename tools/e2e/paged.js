@@ -8,7 +8,7 @@ const [B = 'http://127.0.0.1:8780', LONG = '5', LONG_T = 'long300', PAPER = '2',
   const check = (n, ok, got = '') => { if (!ok) bad++; console.log(ok ? 'ok ' : 'BAD', n, ok ? '' : JSON.stringify(got)); };
   const setPos = (p, id, page, frac) => p.evaluate(([id, page, frac]) => fetch(`/api/documents/${id}/position`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page, frac }) }), [id, page, frac]);
   const open = async (id, ls = {}, size = { width: 1700, height: 1000 }, at = [1, 0], ui = '/') => {
-    const ctx = await b.newContext({ viewport: size }); const p = await ctx.newPage();
+    const ctx = await b.newContext({ viewport: size }); await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } })); const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && !/summary/.test(r.url())) errs.push(`${r.status()} ${r.url()}`); });
     await p.goto(B + '/'); await p.evaluate(([tabs, ls]) => { localStorage.setItem('pdftr.openTabs', tabs); for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, v); }, [JSON.stringify([id]), ls]);
     await setPos(p, id, ...at); await p.goto(B + ui); await p.locator('.toolbar .page-input').waitFor(); await p.waitForTimeout(2600);

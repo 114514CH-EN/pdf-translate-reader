@@ -488,3 +488,68 @@ export interface PaperIndex {
   style: 'numeric' | 'author-year' | '';
   page_sizes: Record<string, [number, number]>;
 }
+
+// ---- 复习 ----
+export type CardKind = 'term' | 'highlight' | 'formula' | 'quiz';
+/** 1 forgotten, 2 with effort, 3 remembered */
+export type Grade = 1 | 2 | 3;
+
+export interface FormulaPart {
+  sym: string;
+  name: string;
+  means: string;
+  unit: string;
+}
+
+export interface ReviewCard {
+  id: number;
+  kind: CardKind;
+  /** new: waiting; on: scheduled; off: not asked any more; kept: a question answered right */
+  state: 'new' | 'on' | 'off' | 'kept';
+  doc_id: number | null;
+  doc_title: string;
+  page_no: number | null;
+  reps: number;
+  lapses: number;
+  due_on: string | null;
+  last_on: string | null;
+  /** days until the next time, by answer */
+  next?: Record<'1' | '2' | '3', number>;
+  // terms and highlights
+  ask?: string;
+  front?: string;
+  back?: string;
+  note?: string;
+  context?: string;
+  hint?: string;
+  full?: string;
+  meaning?: string;
+  color?: HighlightColor;
+  pane?: 'src' | 'tgt';
+  // formula cards
+  name?: string;
+  tex?: string;
+  parts?: FormulaPart[];
+  why?: string;
+  how?: string;
+  when?: string;
+  slip?: string;
+  image?: boolean;
+  // questions (`why` too)
+  q?: string;
+  options?: string[];
+  /** index of the right option, or the model answer of an open question */
+  answer?: number | string;
+}
+
+export interface ReviewToday {
+  day: string;
+  cards: ReviewCard[];
+  due: number;
+  fresh: number;
+  done: number;
+  streak: number;
+  ahead: { day: string; n: number }[];
+  learning: number;
+  prefs: { per_day: number; new_per_day: number };
+}

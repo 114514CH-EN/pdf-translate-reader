@@ -8,7 +8,7 @@ import { katexNow, loadKatex } from '../lib/katex';
  * KaTeX, and page references like [p3] which become buttons that jump there.
  */
 
-function TeX({ src, display }: { src: string; display: boolean }) {
+export function TeX({ src, display }: { src: string; display: boolean }) {
   const [, setReady] = useState(katexNow() !== null);
   useEffect(() => {
     let alive = true;
@@ -60,6 +60,11 @@ function inline(text: string, onPage?: (n: number) => void, keyBase = ''): React
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+/** One run of text with its math and emphasis, for places where a paragraph does not belong (buttons, labels). */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{inline(text)}</>;
 }
 
 const isTableRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);

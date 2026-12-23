@@ -52,6 +52,10 @@ export interface PetMenuProps {
   onRead: () => void;
   onPage: () => void;
   onQuizPage: () => void;
+  /** cards due today; null: not known yet */
+  due: number | null;
+  reviewed: number;
+  onReview: () => void;
   onFeed: () => void;
   onBall: () => void;
   onPlay: (m: PlayMode) => void;
@@ -157,6 +161,11 @@ export function PetMenu(p: PetMenuProps) {
               </small>
             </button>
           </div>
+          <button type="button" role="menuitem" className="pet-review-row" onClick={act(p.onReview)} title="术语、公式、划过的句子和答错的题，快忘的时候再看一眼">
+            <Icon name="cards" size={17} />
+            <span>今日复习</span>
+            <b>{p.due ? `${p.due} 张` : p.reviewed ? '做完了' : ''}</b>
+          </button>
           {tiles(
             [
               { icon: 'chat', label: p.chatOpen ? '收起对话' : '问一问', title: '打开对话', run: p.onChat },

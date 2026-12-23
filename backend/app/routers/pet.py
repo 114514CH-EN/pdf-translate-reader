@@ -12,6 +12,7 @@ alpha instead of GIF's single transparent index.
 from __future__ import annotations
 
 import contextlib
+import json
 from io import BytesIO
 from pathlib import Path
 
@@ -278,6 +279,48 @@ def delete_avatar(slot: str | None = Query(None)):
         for old in _files(s):
             old.unlink(missing_ok=True)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- memory
+#
+# Its bond, diary, bookmarks and settings live in the browser's storage. A copy is kept here:
+# clearing the browser, or opening the app in another one, does not make it forget the reader.
+
+STATE_MAX = 1_000_000
+
+
+def _state_path() -> Path:
+    return PET_DIR / "state.json"
+
+
+def _state() -> dict:
+    try:
+        d = json.loads(_state_path().read_text(encoding="utf-8"))
+        return {"rev": int(d["rev"]), "keys": dict(d["keys"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"rev": 0, "keys": {}}
+
+
+@router.get("/state")
+def get_state():
+    return _state()
+
+
+@router.put("/state")
+def put_state(payload: dict):
+    keys = payload.get("keys")
+    if not isinstance(keys, dict) or not keys:
+        raise HTTPException(400, "keys 必填")
+    keys = {k: v for k, v in keys.items() if k.startswith("pdftr.pet.") and isinstance(v, str)}
+    body = {"rev": _state()["rev"] + 1, "keys": keys}
+    text = json.dumps(body, ensure_ascii=False)
+    if len(text) > STATE_MAX:
+        raise HTTPException(413, "太大了")
+    PET_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = _state_path().with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(_state_path())
+    return {"rev": body["rev"]}
 
 
 def _url(slot: str) -> str:

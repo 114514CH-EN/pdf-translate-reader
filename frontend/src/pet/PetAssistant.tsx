@@ -41,7 +41,7 @@ import {
 import { drawMark, earned, giveMark, greeting, loadAlbum, logDay, markOf, MARKS, readPage, saveAlbum, type Album } from './album';
 import { festivalOf } from './festival';
 import { blockEl, edgeOf, findLedges, floorSpots, freeSpot, under, type Edge, type Ledge } from './ledges';
-import { FestivalArt, LittleBook, MarkArt } from './MarkArt';
+import { CardFan, FestivalArt, LittleBook, MarkArt } from './MarkArt';
 import { ACT_MS, MOOD_NAME, moodOf, perform, trick, type ActName, type Mood } from './moods';
 import { TINTS, type BellyLine, type Face, type Hands } from './PageRig';
 import { PetBody, type PetBadge, type PetMood } from './PetBody';
@@ -52,6 +52,7 @@ import type { SoftBody } from './soft';
 import { useAloud, type AloudEnd } from './useAloud';
 import { usePerch } from './usePerch';
 import { LANGUAGE } from './voice';
+import { REVIEW_EVENT, studyDay, useReviewStore, type ReviewNews } from '../stores/review';
 import {
   PAGE_URL,
   PET_SIZE_MAX,
@@ -83,6 +84,7 @@ const PRESENCE_KEY = 'pdftr.pet.presence';
 const TIPS_KEY = 'pdftr.pet.tips';
 const CLIMB_KEY = 'pdftr.pet.climb';
 const NEWS_KEY = 'pdftr.pet.news';
+const OFFERED_KEY = 'pdftr.pet.offered';
 
 /** no pointer / key / wheel for this long and the pet dozes off */
 const SLEEP_AFTER_MS = 3 * 60 * 1000;
@@ -91,6 +93,8 @@ const TIP_DWELL_MS = 8000;
 /** at least this long between two offers (grows each time one is turned down) */
 const TIP_COOLDOWN_MS = 150 * 1000;
 const TIP_SHOW_MS = 16000;
+/** on one page this long before it brings up today's cards */
+const REVIEW_OFFER_MS = 14000;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
@@ -153,7 +157,7 @@ interface TipOffer {
   mode: AssistantMode;
 }
 /** what the little offer over its head leads to: a question to the assistant, or something it does itself */
-type Tip = { text: string; page: number } & ({ ask: string; mode: AssistantMode; run?: undefined } | { run: () => void });
+type Tip = { text: string; page: number } & ({ ask: string; mode: AssistantMode; run?: undefined } | { run: () => void; cards?: boolean });
 
 function offerFor(pageNo: number, blocks: Block[]): TipOffer | null {
   const formulaBlocks = blocks.filter((b) => b.type === 'formula').length;
@@ -980,7 +984,8 @@ export function PetAssistant() {
   /** showing something on the page: which way it points */
   const [guiding, setGuiding] = useState(false);
   const [aloudOn, setAloudOn] = useState(false);
-  const occupied = !!offered || !!caught || guiding || aloudOn;
+  const reviewing = useReviewStore((s) => s.view !== null);
+  const occupied = !!offered || !!caught || guiding || aloudOn || reviewing;
   const canWander = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !play && !ballOut && !occupied;
   useEffect(() => {
     if (!canWander) {
@@ -1753,6 +1758,106 @@ export function PetAssistant() {
     setTip(null);
   };
 
+  // ---- 复习 (stores/review.ts): it stands on the cards and watches; once a day it asks whether you will ----
+  const reviewToday = useReviewStore((s) => s.today);
+  const watchTimer = useRef(0);
+  const onReview = useRef<(what: ReviewNews) => void>(() => undefined);
+  onReview.current = (what) => {
+    const free = presenceRef.current === 'normal';
+    if (what === 'open') {
+      setOpen(false);
+      setPlay(null);
+      setTip(null);
+      setMenu(false);
+      setSay(null);
+      voice.stop();
+      if (!free) return;
+      wake();
+      onDuty.current = true;
+    } else if (what === 'close') {
+      window.clearTimeout(watchTimer.current);
+      onDuty.current = false;
+      if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x));
+    } else if (!free) return;
+    else if (what === 'right') {
+      if (Math.random() < 0.4) emoteNow(pick(['嗯！', '对！', '✓', '记住了']));
+    } else if (what === 'wrong') emoteNow(pick(['再看一眼', '没事', '唔…']));
+    else {
+      // the stack is about to be put away: down to the floor first, and then it is pleased
+      const cheer = () => {
+        burst('stars');
+        hop();
+        const day = studyDay();
+        if (albumRef.current.reviewed !== day) {
+          putAlbum({ ...albumRef.current, reviewed: day });
+          earn({ treats: 1 });
+          speak('做完啦！奖励一份零食', 4200);
+        } else speak(pick(['又一轮，厉害', '今天很用功嘛']), 3200);
+      };
+      if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x), cheer);
+      else cheer();
+    }
+  };
+  useEffect(() => {
+    const on = (e: Event) => onReview.current((e as CustomEvent<ReviewNews>).detail);
+    window.addEventListener(REVIEW_EVENT, on);
+    return () => {
+      window.removeEventListener(REVIEW_EVENT, on);
+      window.clearTimeout(watchTimer.current);
+    };
+  }, []);
+  // onto the stack of cards, and again when another stack is put there
+  const round = useReviewStore((s) => `${s.view}:${s.round}:${s.writing}`);
+  useEffect(() => {
+    if (!reviewing || presenceRef.current !== 'normal') return;
+    let tries = 0;
+    const go = () => {
+      tries += 1;
+      const el = document.querySelector<HTMLElement>('.rv-deck');
+      if (!el) {
+        if (tries < 14) watchTimer.current = window.setTimeout(go, 150);
+        return;
+      }
+      if (!climbsRef.current || dragRef.current || !(physicsRef.current.bounce || physicsRef.current.inertia)) return;
+      const ledge: Ledge = { el, kind: 'card', fx0: 0, fx1: 1, fy: 0 };
+      const e = edgeOf(ledge, GROUND, tallRef.current * 0.7);
+      if (e) leapOnto(ledge, (e.x1 - sizeRef.current * 0.6 - e.left) / e.width, 'duty', () => setHeading('left'));
+    };
+    window.clearTimeout(watchTimer.current);
+    watchTimer.current = window.setTimeout(go, 260);
+    return () => window.clearTimeout(watchTimer.current);
+  }, [reviewing, round, leapOnto]);
+  const askedToday = useRef(readStore(OFFERED_KEY, (r) => r, ''));
+  const dueNow = reviewToday?.cards.length ?? 0;
+  useEffect(() => {
+    if (!dueNow || reviewing || !tipsOn || presence !== 'normal' || focusPhase === 'focus') return;
+    if (askedToday.current === studyDay() || albumRef.current.reviewed === studyDay()) return;
+    // after hello, once the reader has settled down
+    const timer = window.setTimeout(() => {
+      if (openRef.current || sleepRef.current || document.hidden || onDuty.current || useChatStore.getState().streaming) return;
+      askedToday.current = studyDay();
+      writeStore(OFFERED_KEY, askedToday.current);
+      lastTipAt.current = Date.now();
+      setTip({
+        text: `今天有 ${dueNow} 张卡片，${Math.max(1, Math.round((dueNow * 12) / 60))} 分钟左右。现在过一遍？`,
+        page: useViewStore.getState().currentPage,
+        cards: true,
+        run: () => void useReviewStore.getState().openToday(),
+      });
+    }, REVIEW_OFFER_MS);
+    return () => window.clearTimeout(timer);
+  }, [dueNow, reviewing, tipsOn, presence, focusPhase, currentPage]);
+  // terms an older version kept in the browser only: handed over to the review, once
+  useEffect(() => {
+    const words = Object.keys(albumRef.current.wrong);
+    if (!words.length) return;
+    api
+      .termsAnswered(null, words.map((src) => ({ src, right: false })), studyDay())
+      .then(() => putAlbum({ ...albumRef.current, wrong: {} }))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ---- showing something on the page: it goes there itself, the block lights up ----
   const guideTimer = useRef(0);
   /** Stand by a block of text. In the other pane when both are open: it must not stand on what is being read. */
@@ -1884,8 +1989,8 @@ export function PetAssistant() {
     onDuty.current = !!aloud;
   }, [aloud]);
   useEffect(() => {
-    if (!guiding && !aloudOn) onDuty.current = false;
-  }, [guiding, aloudOn]);
+    if (!guiding && !aloudOn && !reviewing) onDuty.current = false;
+  }, [guiding, aloudOn, reviewing]);
   const startAloud = () => {
     if (aloud) {
       voice.stop();
@@ -2281,7 +2386,8 @@ export function PetAssistant() {
             worn={onFace ? 'face' : 'head'}
           />
         </div>
-        {reading && <LittleBook />}
+        {reading && !tip?.run && <LittleBook />}
+        {tip && 'cards' in tip && tip.cards && !open && !tucked && <CardFan />}
       </div>
 
       {say && !open && !tucked && !play && !caught && (
@@ -2411,7 +2517,10 @@ export function PetAssistant() {
           }}
           onRead={startAloud}
           onPage={() => void send('总结本页', useViewStore.getState().currentPage, { mode: 'page' })}
-          onQuizPage={() => void send('本页自测', useViewStore.getState().currentPage, { mode: 'quiz' })}
+          onQuizPage={() => docId && void useReviewStore.getState().openQuiz(String(docId), useViewStore.getState().currentPage)}
+          due={reviewToday ? reviewToday.cards.length : null}
+          reviewed={reviewToday?.done ?? 0}
+          onReview={() => void useReviewStore.getState().openToday()}
           onFeed={feedPet}
           onBall={tossBall}
           onPlay={openPlay}
@@ -2829,9 +2938,18 @@ export function PetAssistant() {
                 type="button"
                 className="pet-chip-btn"
                 disabled={streaming || !docId}
-                onClick={() => void send('本页自测', currentPage, { mode: 'quiz' })}
+                onClick={() => docId && void useReviewStore.getState().openQuiz(String(docId), currentPage)}
               >
                 本页自测
+              </button>
+              <button
+                type="button"
+                className="pet-chip-btn"
+                disabled={!docId}
+                title="把这一页值得记的公式做成卡片"
+                onClick={() => docId && void useReviewStore.getState().makeFormula(String(docId), { page_no: currentPage })}
+              >
+                做公式卡
               </button>
               <button type="button" className="pet-chip-btn" disabled={loading || !docId} onClick={() => void refreshSummary()}>
                 重读总结

@@ -110,6 +110,33 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^打开 (.+)$/, (m) => `Open ${m[1]}`],
   [/^关闭 (.+)$/, (m) => `Close ${m[1]}`],
   [/^删除 (.+)$/, (m) => `Delete ${m[1]}`],
+  // review
+  [/^今天有 (\d+) 张卡片$/, (m) => `${m[1]} ${m[1] === '1' ? 'card' : 'cards'} for today`],
+  [/^大约 (\d+) 分钟(?:，已经做了 (\d+) 张)?$/, (m) => `About ${m[1]} min${m[2] ? `; ${m[2]} done already` : ''}`],
+  [/^在记 (\d+) 张(?:，明天 (\d+) 张)?$/, (m) => `Learning ${m[1]}${m[2] ? `; ${m[2]} tomorrow` : ''}`],
+  [/^第 (\d+) 张，共 (\d+) 张$/, (m) => `Card ${m[1]} of ${m[2]}`],
+  [/^(\d+) 天后$/, (m) => `in ${m[1]} days`],
+  [/^(\d+) 张$/, (m) => m[1]],
+  [/^周([日一二三四五六])$/, (m) => ({ 日: 'Sun', 一: 'Mon', 二: 'Tue', 三: 'Wed', 四: 'Thu', 五: 'Fri', 六: 'Sat' } as Record<string, string>)[m[1]]],
+  [/^这一轮 (\d+) 张，做完了$/, (m) => `All ${m[1]} done`],
+  [/^一次就记得 (\d+) 张；忘了的 (\d+) 张明天再见一面。$/, (m) => `You knew ${m[1]} at once. The ${m[2]} you forgot come back tomorrow.`],
+  [/^记得 (\d+) 张，有点模糊 (\d+) 张。下次会隔得更久。$/, (m) => `${m[1]} remembered, ${m[2]} with effort. They will wait longer next time.`],
+  [/^一共在记 (\d+) 张，快忘的时候会再拿出来。$/, (m) => `${m[1]} cards in all; each comes back just before you would forget it.`],
+  [/^已经连续 (\d+) 天了。$/, (m) => `${m[1]} days in a row.`],
+  [/^连续 (\d+) 天$/, (m) => `${m[1]} days in a row`],
+  [/^(\d+) 道题，答对 (\d+) 道$/, (m) => `${m[2]} of ${m[1]} right`],
+  [/^没答对的 (\d+) 道会排进每日复习，明天再问你。$/, (m) => `The ${m[1]} you missed join the daily review and come back tomorrow.`],
+  [/^第 (\d+) 页自测$/, (m) => `Questions on page ${m[1]}`],
+  [/^正在读第 (\d+) 页，出几道题…$/, (m) => `Reading page ${m[1]} and writing questions…`],
+  [/^正在写第 (\d+) 页的公式卡…$/, (m) => `Writing the formula cards of page ${m[1]}…`],
+  [/^做好了 (\d+) 张，先对一遍$/, (m) => `${m[1]} cards written: check them first`],
+  [/^看原文第 (\d+) 页$/, (m) => `See page ${m[1]}`],
+  [/^翻到原文第 (\d+) 页$/, (m) => `Go to page ${m[1]}`],
+  [/^(术语|公式|划线|题目) (\d+)$/, (m) => `${({ 术语: 'Terms', 公式: 'Formulas', 划线: 'Highlights', 题目: 'Questions' } as Record<string, string>)[m[1]]} ${m[2]}`],
+  [/^公式卡没有做成：(.+)$/, (m) => `No formula card: ${en(m[1]) ?? m[1]}`],
+  [/^没有出成题目：(.+)$/, (m) => `No questions: ${en(m[1]) ?? m[1]}`],
+  [/^公式卡做好了：(.+)$/, (m) => `Formula card ready: ${m[1]}`],
+  [/^这一张没有记上：(.+)$/, (m) => `This answer was not saved: ${en(m[1]) ?? m[1]}`],
 ];
 
 /** null: not something we know how to say in English */
@@ -138,7 +165,7 @@ export function en(text: string): string | null {
 
 /** What is being read, typed or named by the reader: never translated. */
 const KEEP =
-  '.abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
+  '.rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
   '.term-input, .home-card-title, .home-now-title, .home-peek-title, .doc-tab-title, .lib-title, .katex, .formula-preview, code, pre, script, style, .pet-bubble';
 const ATTRS = ['title', 'placeholder', 'aria-label'];
 

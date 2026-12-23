@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
+import { useReviewStore } from '../stores/review';
 import { usePaperIndex } from '../stores/paperIndex';
 import { useSettingsStore } from '../stores/settings';
 import { useViewStore } from '../stores/view';
@@ -10,7 +11,6 @@ import { Markdown } from './Markdown';
 
 const QUICK: { mode: AssistantMode; label: string; title: string }[] = [
   { mode: 'page', label: '总结本页', title: '总结当前页的要点和容易忽略的地方' },
-  { mode: 'quiz', label: '本页自测', title: '根据当前页出 3 道自测题（附答案）' },
 ];
 
 export function AssistantTab({ docId }: { docId: string }) {
@@ -279,6 +279,17 @@ export function AssistantTab({ docId }: { docId: string }) {
             {q.label}
           </button>
         ))}
+        <button type="button" className="chip chip-sm" title="根据当前页出几道题；答错的会排进复习" onClick={() => void useReviewStore.getState().openQuiz(docId, page())}>
+          本页自测
+        </button>
+        <button
+          type="button"
+          className="chip chip-sm"
+          title="把这一页值得记的公式做成卡片：每个量是什么、为什么需要它、为什么是这个样子"
+          onClick={() => void useReviewStore.getState().makeFormula(docId, { page_no: page() })}
+        >
+          做公式卡
+        </button>
         <span className="quick-page">第 {currentPage} 页</span>
       </div>
       <div className="chat-input-row">

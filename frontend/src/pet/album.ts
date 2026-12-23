@@ -7,9 +7,11 @@
  *          end, a festival…
  *   日记 — one entry for each day something was read, written from the reading log. Days
  *          without reading are simply not mentioned.
- *   错词 — terms answered wrong in 考术语 come up first next time, until answered right.
+ *   错词 — terms answered wrong in 考术语 go into the daily review (stores/review.ts); the
+ *          list here only holds what could not be handed over yet.
  *
- * Everything is kept in this browser's localStorage; nothing is sent anywhere.
+ * Everything is kept in this browser's localStorage, with a copy in the app's own folder
+ * (keep.ts); nothing is sent anywhere else.
  */
 import { dayOf, type Stats } from './companion';
 
@@ -86,6 +88,8 @@ export interface Album {
   wrong: Record<string, number>;
   /** the last day an eye break earned a treat */
   rested: string;
+  /** the last day the review was done to its end */
+  reviewed: string;
   /** dress up on festivals */
   dress: boolean;
 }
@@ -124,6 +128,7 @@ export function loadAlbum(now = Date.now(), known: string[] = []): Album {
     finished: strings(raw.finished),
     wrong: Object.fromEntries(record(raw.wrong).filter(([, n]) => count(n) > 0)) as Record<string, number>,
     rested: isDay(raw.rested) ? raw.rested : '',
+    reviewed: isDay(raw.reviewed) ? raw.reviewed : '',
     dress: raw.dress !== false,
   };
 }

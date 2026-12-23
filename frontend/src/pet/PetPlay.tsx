@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../api/client';
+import { studyDay } from '../stores/review';
 import { Icon } from '../components/Icon';
 import { answered, dayName, daysKnown, diaryText, MARKS, type Album } from './album';
 import { dayOf, goalOf, weekOf, type Stats } from './companion';
@@ -283,13 +284,12 @@ function Quiz({ bond, album, docId, onBond, onAlbum, onShowTerm, react }: Pick<P
       setHave(0);
       return;
     }
-    api
-      .listGlossary(docId)
-      .then((terms) => {
+    Promise.all([api.listGlossary(docId), api.weakTerms().catch(() => [] as string[])])
+      .then(([terms, weak]) => {
         if (!alive) return;
         const pool = quizPool(terms);
         setHave(pool.length);
-        const q = buildQuiz(pool, albumRef.current.wrong);
+        const q = buildQuiz(pool, { ...albumRef.current.wrong, ...Object.fromEntries(weak.map((t) => [t, 1])) });
         setCards(q);
         setState(q.length ? 'ready' : 'few');
       })
@@ -320,7 +320,7 @@ function Quiz({ bond, album, docId, onBond, onAlbum, onShowTerm, react }: Pick<P
         {done.treat && <div className="pet-play-note">奖励一份零食</div>}
         {missed.length > 0 && (
           <div className="pet-missed">
-            <span>再看一眼，下次先考这几个</span>
+            <span>再看一眼，这几个会排进每日复习</span>
             <dl>
               {missed.map((t) => (
                 <div key={t.src}>
@@ -351,7 +351,8 @@ function Quiz({ bond, album, docId, onBond, onAlbum, onShowTerm, react }: Pick<P
     const ok = k === card.answer;
     if (ok) setRight((r) => r + 1);
     else setMissed((m) => [...m, card.term]);
-    onAlbum(answered(albumRef.current, card.term.src, ok));
+    // a missed term goes into the daily review; only when that cannot be reached is it kept here
+    api.termsAnswered(docId, [{ src: card.term.src, right: ok }], studyDay()).catch(() => onAlbum(answered(albumRef.current, card.term.src, ok)));
     react(ok ? 'wow' : 'sad');
   };
   const next = () => {

@@ -23,6 +23,10 @@ import type {
   TranslateRequest,
   PaperInfo,
   PaperIndex,
+  FormulaPart,
+  Grade,
+  ReviewCard,
+  ReviewToday,
 } from '../types';
 
 const BASE = '/api';
@@ -74,6 +78,53 @@ function jsonInit(method: string, body: unknown): RequestInit {
 // ---------- endpoints ----------
 
 export const api = {
+  // ---- 复习 ----
+  reviewToday(day: string, more = 0): Promise<ReviewToday> {
+    return request(`/review/today?day=${day}${more ? `&more=${more}` : ''}`);
+  },
+  reviewPrefs(p: { per_day?: number; new_per_day?: number }): Promise<ReviewToday['prefs']> {
+    return request('/review/prefs', jsonInit('PUT', p));
+  },
+  gradeCard(id: number, grade: Grade, day: string): Promise<{ log_id: number; state: string; due_on: string | null; days: number | null }> {
+    return request(`/review/cards/${id}/grade`, jsonInit('POST', { grade, day }));
+  },
+  undoGrade(logId: number): Promise<void> {
+    return request('/review/undo', jsonInit('POST', { log_id: logId }));
+  },
+  reviewCards(): Promise<ReviewCard[]> {
+    return request('/review/cards');
+  },
+  updateCard(id: number, body: { state?: 'on' | 'off'; day?: string; data?: Partial<ReviewCard> & { parts?: FormulaPart[] } }): Promise<ReviewCard> {
+    return request(`/review/cards/${id}`, jsonInit('PUT', body));
+  },
+  deleteCard(id: number): Promise<void> {
+    return request(`/review/cards/${id}`, { method: 'DELETE' });
+  },
+  cardImageUrl(id: number): string {
+    return `${BASE}/review/cards/${id}/image.png`;
+  },
+  makeFormulaCards(docId: string, body: { page_no: number; text?: string; bbox?: number[]; block_id?: string }): Promise<{ cards: ReviewCard[] }> {
+    return request(`/documents/${encodeURIComponent(docId)}/formula-cards`, jsonInit('POST', body));
+  },
+  pageQuiz(docId: string, pageNo: number): Promise<{ cards: ReviewCard[] }> {
+    return request(`/documents/${encodeURIComponent(docId)}/quiz?page_no=${pageNo}`);
+  },
+  newQuiz(docId: string, pageNo: number): Promise<{ cards: ReviewCard[] }> {
+    return request(`/documents/${encodeURIComponent(docId)}/quiz`, jsonInit('POST', { page_no: pageNo }));
+  },
+  termsAnswered(docId: string | null, items: { src: string; right: boolean }[], day: string): Promise<{ changed: number }> {
+    return request('/review/terms', jsonInit('POST', { doc_id: docId, items, day }));
+  },
+  weakTerms(): Promise<string[]> {
+    return request('/review/weak-terms');
+  },
+  petState(): Promise<{ rev: number; keys: Record<string, string> }> {
+    return request('/pet/state');
+  },
+  putPetState(keys: Record<string, string>, leaving = false): Promise<{ rev: number }> {
+    return request('/pet/state', { ...jsonInit('PUT', { keys }), keepalive: leaving });
+  },
+
   listDocuments(): Promise<DocumentRow[]> {
     return request<DocumentRow[]>('/documents');
   },

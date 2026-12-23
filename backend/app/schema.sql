@@ -149,6 +149,39 @@ CREATE TABLE IF NOT EXISTS highlights (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 复习: what is asked again before it would be forgotten (services/review.py)
+CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                 -- term / highlight / formula / quiz
+    doc_id INTEGER REFERENCES documents(id) ON DELETE CASCADE,
+    page_no INTEGER,
+    ref_id INTEGER,                     -- term: glossary row, highlight: highlights row (the text stays there)
+    data_json TEXT,                     -- formula / quiz: the card itself
+    state TEXT NOT NULL DEFAULT 'new',  -- new: waiting to be asked; on: scheduled; off: not any more;
+                                        -- kept: a quiz question that was not missed
+    stability REAL,                     -- days until the chance of recalling it falls to 90 %
+    difficulty REAL,                    -- 1 … 10
+    reps INTEGER NOT NULL DEFAULT 0,
+    lapses INTEGER NOT NULL DEFAULT 0,
+    first_on TEXT,                      -- local dates of the reader, YYYY-MM-DD
+    last_on TEXT,
+    due_on TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS review_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    grade INTEGER NOT NULL,             -- 1 forgotten, 2 with effort, 3 remembered
+    before_json TEXT,                   -- the schedule as it was (undo)
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cards_ref ON cards(kind, ref_id) WHERE ref_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(state, due_on);
+CREATE INDEX IF NOT EXISTS idx_cards_doc ON cards(doc_id);
+CREATE INDEX IF NOT EXISTS idx_review_day ON review_log(day);
 CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_highlights_doc ON highlights(doc_id, page_no);
 CREATE INDEX IF NOT EXISTS idx_blocks_doc_page ON blocks(doc_id, page_no);
