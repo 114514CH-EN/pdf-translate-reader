@@ -5,7 +5,7 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { api } from '../api/client';
 import { pageAtFraction, scrollPageIntoView } from '../hooks/useSyncScroll';
 import { useDocStore } from '../stores/doc';
-import { PDF_CHANGED } from '../stores/scan';
+import { PANE_READY, PDF_CHANGED } from '../stores/scan';
 import { useViewStore } from '../stores/view';
 import { HighlightLayer } from './HighlightLayer';
 import { useTranslationStore } from '../stores/translation';
@@ -456,6 +456,10 @@ export function PdfPane({
       swapped.current = null;
     };
   }, [docId, scrollRef, setPageCount]);
+
+  useEffect(() => {
+    if (pdfDoc && !loading) window.dispatchEvent(new Event(PANE_READY));
+  }, [pdfDoc, loading]);
 
   // ---- track current page from scroll position ----
   useEffect(() => {

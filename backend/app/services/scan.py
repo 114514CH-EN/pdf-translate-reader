@@ -895,9 +895,14 @@ def _table(g: dict, lines: list[dict], row) -> dict | None:
                 left, right = max(0.0, b[0] - box[0]), max(0.0, box[2] - b[2])
                 wide = box[2] - box[0]
                 cell.update(color=mine[0].get("color", 0), bold=bool(mine[0].get("bold")), size=mine[0]["size"],
-                            inset=[round(left, 1), round(max(0.0, b[1] - box[1]), 1), round(right, 1)],
+                            inset=[round(left, 1), round(max(0.0, mine[0]["base"] - 0.75 * mine[0]["size"] - box[1]), 1), round(right, 1)],
                             text="\n".join(ln["text"] for ln in mine))
-                if left > 6 and b[2] - b[0] < 0.85 * wide and abs(left - right) <= max(3.0, 0.06 * wide):
+                # the entries of a column start where they start: one of them being as wide as to
+                # look centred does not make it so
+                col = [min(ln["box"][0] for ln in v) for (rr, cc), v in cells.items() if cc == c and rr > 0]
+                if r > 0 and len(col) > 1 and max(col) - min(col) < 3:
+                    pass
+                elif left > 6 and b[2] - b[0] < 0.85 * wide and abs(left - right) <= max(3.0, 0.06 * wide):
                     cell["align"] = "center"
                 elif right < 0.4 * left and left > 0.3 * wide and b[2] - b[0] < 0.6 * wide:
                     cell["align"] = "right"

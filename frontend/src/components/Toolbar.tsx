@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import EditTools from './EditTools';
 import { EstimateDialog, skipEstimate } from './EstimateDialog';
-import { unreadScan, useScanStore } from '../stores/scan';
+import { PANE_READY, unreadScan, useScanStore } from '../stores/scan';
 import type { TranslateEstimate } from '../types';
 import { BOOK_DEFAULT, BOOK_SIZES, pagedKind, useViewStore } from '../stores/view';
 import { turnPage } from '../lib/turn';
@@ -274,9 +274,13 @@ export function Toolbar() {
     refit();
     const ro = split ? new ResizeObserver(refit) : null;
     if (split) ro!.observe(split);
+    // the original's pane may come later than the translation's (a large file): until then the
+    // width was taken from the other one alone, which can be the wider of the two
+    window.addEventListener(PANE_READY, refit);
     return () => {
       window.clearTimeout(t);
       ro?.disconnect();
+      window.removeEventListener(PANE_READY, refit);
     };
   }, [zoomFit, activeId, pageReady, panes, kind]);
 

@@ -12,6 +12,8 @@ import { useViewStore } from './view';
 
 /** the PDF of a document was written anew: the original pane loads it again, in place */
 export const PDF_CHANGED = 'pdftr:pdf-changed';
+/** the original pane has its document on screen (fit to width measures it then) */
+export const PANE_READY = 'pdftr:pane-ready';
 /** all scanned pages of the open document have been read (the pet is glad) */
 export const SCAN_DONE = 'pdftr:scan-done';
 

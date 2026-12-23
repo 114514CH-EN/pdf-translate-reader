@@ -62,6 +62,14 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - One click to "explain" a selected passage or "walk through" a formula; "summarise this page" and "test this page"; formula cards for the page
 - Formulas in answers are rendered with KaTeX; supports DeepSeek V4 thinking mode, with the reasoning available to expand
 
+**Scanned PDFs**
+- PDFs that are photographs or scans are **read on your own computer** after import: nothing is uploaded and no model credit is used. Reading starts at the page you are on; finished pages can be translated while the rest goes on in the background, and you can stop it at any time
+- A page that has been read behaves like any other: the translation sits in place on the same paper, and you can select, search, annotate and export. Pages that lean, lie sideways or stand upside down are straightened
+- Formulas keep their original picture; tables with full ruling are translated cell by cell. Handwriting and blurred pages cannot be read: they stay as they are, and you are told which ones
+- Reading is not perfect. Single letters and small inline formulas can be wrong, so check anything important against the scan on the left
+
+![A scanned handout and its translation in place](docs/img/scan.webp)
+
 **Courses**
 - **Drop the folder of a course into the window** and it becomes a course: its PDF, Word and PowerPoint files are imported in one go, weeks are read from file and folder names (Week 3, wk03), and files that are already here are not imported twice. Cards can also be dragged, or sorted several at a time
 - The home page shows a course week by week; give the first day of term and each week shows its dates
