@@ -19,6 +19,7 @@ import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
 import { useHighlightStore } from '../stores/highlights';
 import { useSettingsStore } from '../stores/settings';
+import { SCAN_DONE, useScanStore } from '../stores/scan';
 import { useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { AssistantMode, Block } from '../types';
@@ -1137,6 +1138,21 @@ export function PetAssistant() {
     if (presenceRef.current === 'normal') speak('翻译好了，可以看啦 ✓');
   }, [job, speak, squash, wake]);
 
+  // ---- a scanned document it has finished reading ----
+  const scanning = useScanStore((st) => (st.status?.state === 'running' && !st.status.queued ? st.status : null));
+  useEffect(() => {
+    const on = (e: Event) => {
+      if (presenceRef.current === 'hidden' || openRef.current) return;
+      wake();
+      squash();
+      cheeredAt.current = Date.now();
+      const { pages } = (e as CustomEvent<{ pages: number }>).detail;
+      if (presenceRef.current === 'normal') speak(pages > 1 ? `${pages} 页扫描页，我都看过啦 ✓` : '这页扫描页，我看过啦 ✓');
+    };
+    window.addEventListener(SCAN_DONE, on);
+    return () => window.removeEventListener(SCAN_DONE, on);
+  }, [speak, squash, wake]);
+
   // ---- a long stretch of reading: suggest a break (part of 主动提示) ----
   const readingSince = useRef(Date.now());
   const inviteRest = useRef<(text: string) => void>(() => undefined);
@@ -2184,7 +2200,9 @@ export function PetAssistant() {
       ? { kind: focus.phase, text: `${focus.phase === 'focus' ? '专注' : '休息'} ${clock(focus.endsAt - clockNow)}` }
       : jobRunning
         ? { kind: 'job', text: `翻译 ${Math.min(99, Math.floor((job.done / job.total) * 100))}%` }
-        : null;
+        : scanning
+          ? { kind: 'job', text: `识字 ${scanning.done}/${scanning.total}` }
+          : null;
 
   const MENU_W = Math.min(276, vw - 16);
   const playW = Math.min(play === 'marks' || play === 'diary' || play === 'bond' ? 300 : 264, vw - 20);

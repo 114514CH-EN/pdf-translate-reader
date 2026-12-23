@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import EditTools from './EditTools';
 import { EstimateDialog, skipEstimate } from './EstimateDialog';
+import { unreadScan, useScanStore } from '../stores/scan';
 import type { TranslateEstimate } from '../types';
 import { BOOK_DEFAULT, BOOK_SIZES, pagedKind, useViewStore } from '../stores/view';
 import { turnPage } from '../lib/turn';
@@ -135,6 +136,7 @@ export function Toolbar() {
   const trRef = useRef<HTMLDivElement>(null);
   const job = useTranslationStore((s) => s.job);
   const jobActive = !!job && (job.status === 'running' || job.status === 'pending');
+  const scanWaiting = useScanStore((s) => s.docId === String(activeId) && (s.status?.state === 'offer' || s.status?.state === 'declined'));
   const [pageInput, setPageInput] = useState(String(currentPage));
 
   useEffect(() => {
@@ -180,6 +182,13 @@ export function Toolbar() {
       try {
         const est = await api.translateEstimate(activeId, 'doc', undefined, force);
         if (est.blocks === 0) {
+          const pictures = unreadScan();
+          if (pictures) {
+            // nothing to translate because the pages are still pictures
+            if (pictures === 'waiting') useScanStore.getState().offer();
+            toast(pictures === 'running' ? '认出来的页都翻译过了，剩下的还在识别' : '还没有文字可以翻译：先把扫描页识别成文字', 'info');
+            return;
+          }
           toast('全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「强制重新翻译全文」', 'info');
           return;
         }
@@ -569,6 +578,18 @@ export function Toolbar() {
               <button type="button" className="menu-item" onClick={() => void translate('polish')}>
                 一致性润色（统一术语和标题）
               </button>
+              {scanWaiting && (
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setTrOpen(false);
+                    void useScanStore.getState().start();
+                  }}
+                >
+                  识别扫描页
+                </button>
+              )}
             </div>
           )}
         </div>

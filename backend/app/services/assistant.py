@@ -144,6 +144,13 @@ async def ensure_summary(doc_id: int) -> dict:
             ).fetchall()
         ]
 
+    from . import scan_job
+
+    if not (heads or body) or scan_job.busy(doc_id):
+        # nothing to read yet, or only the first of its scanned pages: a summary made from that
+        # would stay (the page asks again when the reading is done)
+        return {"summary_md": "", "questions": []}
+
     sample = "\n".join([f"TITLE: {doc['title']}"] + [f"# {h}" for h in heads] + body)
     cfg = {**assistant_settings(doc_id, "summary"), "_thinking": "off"}
     from .prompts import TARGET_NAMES

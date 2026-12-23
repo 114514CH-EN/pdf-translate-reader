@@ -881,7 +881,11 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
             it["type"] = "formula"
             it["level"] = 0
             continue
-        if it["list_marker"]:
+        if it["list_marker"] and not (
+            # "2. Definition", clearly larger than the text: a numbered heading, not a list
+            page_payload.get("scan") and "\n" not in it["text"] and it["list_marker"][:1].isalnum()
+            and it["style"]["size"] >= 1.15 * median_size
+        ):
             it["type"] = "list"
             it["level"] = 0
         else:
@@ -908,7 +912,8 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
             c["type"] = "heading"
             c["level"] = level_of_size.get(c["style"]["size"], 3)
 
-    text_items = _merge_paragraphs(text_items)
+    if not page_payload.get("scan"):  # (what was read from a picture comes in paragraphs already)
+        text_items = _merge_paragraphs(text_items)
     _mark_centred(text_items, page_width)
     _formula_crops(text_items)
     # re-apply list level from indent after merge

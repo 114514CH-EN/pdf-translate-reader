@@ -9,6 +9,7 @@ Everything runs on this computer; no picture leaves it.
 """
 from __future__ import annotations
 
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,6 +58,9 @@ def _load():
                 raise RuntimeError("没有找到文字识别模型（backend/app/ocr_models）")
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
+            # a scanned book keeps this busy for minutes: one core stays free for the reader
+            cores = os.cpu_count() or 2
+            opts.intra_op_num_threads = max(1, cores - 1 if cores <= 4 else cores // 2)
             det = ort.InferenceSession(str(d / "det.onnx"), opts, providers=["CPUExecutionProvider"])
             rec = ort.InferenceSession(str(d / "rec.onnx"), opts, providers=["CPUExecutionProvider"])
             chars = rec.get_modelmeta().custom_metadata_map["character"].splitlines()
@@ -126,13 +130,13 @@ def _components(mask: np.ndarray, prob: np.ndarray) -> list[tuple[int, int, int,
             for i, s in enumerate(stat) if parent[i] == i]
 
 
-def detect(img: Image.Image) -> list[tuple[int, int, int, int]]:
+def detect(img: Image.Image, max_side: int = DET_MAX_SIDE) -> list[tuple[int, int, int, int]]:
     w, h = img.size
     ratio = 1.0
     if min(w, h) < DET_MIN_SIDE:
         ratio = DET_MIN_SIDE / min(w, h)
-    if max(w, h) * ratio > DET_MAX_SIDE:
-        ratio = DET_MAX_SIDE / max(w, h)
+    if max(w, h) * ratio > max_side:
+        ratio = max_side / max(w, h)
     rw, rh = max(32, round(w * ratio / 32) * 32), max(32, round(h * ratio / 32) * 32)
     small = img.resize((rw, rh), Image.BILINEAR)
     det = _load()["det"]
@@ -193,7 +197,16 @@ def _join_fragments(boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, i
 
 # ---------------------------------------------------------------- recognition
 
-def _read(crop: Image.Image) -> tuple[str, float]:
+@dataclass
+class Char:
+    c: str
+    score: float
+    x0: float  # where it stands in the picture of the line, 0 … 1
+    x1: float
+
+
+def read_chars(crop: Image.Image) -> list[Char]:
+    """The characters of one line, each with its certainty and its place along the line."""
     s = _load()
     w, h = crop.size
     rw = int(min(max(REC_H * w / max(h, 1), 16), 2400))
@@ -201,14 +214,30 @@ def _read(crop: Image.Image) -> tuple[str, float]:
     out = s["rec"].run(None, {s["rec"].get_inputs()[0].name: x})[0][0]  # T x classes
     idx = out.argmax(axis=1)
     conf = out.max(axis=1)
-    chars, scores, last = [], [], 0
-    for i, c in zip(idx.tolist(), conf.tolist()):
-        if i != 0 and i != last and i < len(s["chars"]):
-            chars.append(s["chars"][i])
-            scores.append(c)
+    steps = max(len(idx), 1)
+    chars: list[Char] = []
+    last = 0
+    for t, (i, c) in enumerate(zip(idx.tolist(), conf.tolist())):
+        if i != 0 and i < len(s["chars"]):
+            if i != last:
+                chars.append(Char(s["chars"][i], c, t / steps, (t + 1) / steps))
+            elif chars:
+                chars[-1].x1 = (t + 1) / steps
         last = i
-    text = "".join(chars).strip()
-    return text, (float(np.mean(scores)) if scores else 0.0)
+    while chars and not chars[0].c.strip():
+        chars.pop(0)
+    while chars and not chars[-1].c.strip():
+        chars.pop()
+    return chars
+
+
+def certainty(chars: list[Char]) -> float:
+    return float(np.mean([c.score for c in chars])) if chars else 0.0
+
+
+def _read(crop: Image.Image) -> tuple[str, float]:
+    chars = read_chars(crop)
+    return "".join(c.c for c in chars), certainty(chars)
 
 
 def recognize(img: Image.Image) -> list[Line]:

@@ -1,6 +1,7 @@
 """Layout-faithful translated PDF: redact (remove) source text, insert translation in place."""
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -120,6 +121,7 @@ def export_translated_pdf(doc_id: int, out_path: Path, lang: str) -> Path:
         # redactions above can delete glyphs of neighbouring formulas / untranslated
         # text. Every region that must stay original is therefore cleared and then
         # re-drawn from the untouched source page (vector, clipped to the region).
+        _clean_scan(page, orig, doc_dir, page_no, rows)
         _restore_regions(page, orig, page_no, keep_by_page.get(page_no, []))
         # 2) draw translations at the original geometry
         for r in rows:
@@ -281,6 +283,32 @@ def _kept_math_rects(r) -> list[fitz.Rect]:
     if r["type"] == "table":
         return [fitz.Rect(c["bbox"]) for c in meta.get("cells", []) if c.get("math")]
     return []
+
+
+def _clean_scan(page, orig, doc_dir: Path, page_no: int, rows: list) -> None:
+    """A scanned page: its writing is part of the picture, so the translated places get a patch of
+    the same paper without it."""
+    from PIL import Image
+
+    from . import scan
+
+    read = scan.info(doc_dir, page_no)
+    if not read:
+        return
+    k = 200 / 72
+    pix = orig.load_page(page_no - 1).get_pixmap(matrix=fitz.Matrix(k, k), alpha=False, annots=False)
+    img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    boxes = [fitz.Rect(json.loads(r["bbox_json"])) for r in rows]
+    gone = [b for b in scan.erase_boxes(read) if any(z.contains(fitz.Point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)) for z in boxes)]
+    img = scan.wipe(img, gone, k)
+    for z in boxes:
+        z = (z + (-2, -2, 2, 2)) & page.rect
+        px = [int(z.x0 * k), int(z.y0 * k), min(img.width, int(z.x1 * k) + 1), min(img.height, int(z.y1 * k) + 1)]
+        if px[2] - px[0] < 2 or px[3] - px[1] < 2:
+            continue
+        buf = io.BytesIO()
+        img.crop(px).save(buf, "JPEG", quality=88)
+        page.insert_image(fitz.Rect(*(v / k for v in px)), stream=buf.getvalue(), keep_proportion=False, overlay=True)
 
 
 def _restore_regions(page, orig, page_no: int, rects: list[fitz.Rect]) -> None:

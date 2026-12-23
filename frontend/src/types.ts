@@ -51,6 +51,24 @@ export interface DocDetail extends DocumentRow {
   src_edits?: number;
   /** what is known about the document as a paper */
   paper?: PaperInfo | null;
+  /** how often scanned pages of it have been published (see ScanStatus.number) */
+  scan_number?: number;
+}
+
+/** 扫描版 PDF: the reading of a document's scanned pages */
+export interface ScanStatus {
+  state: 'none' | 'offer' | 'declined' | 'unavailable' | 'running' | 'stopping' | 'done';
+  /** scanned pages, those read, and those of them that can be seen already */
+  total: number;
+  done: number;
+  shown: number;
+  /** counts up whenever pages are published; `pages`: which have changed since (null: all may have) */
+  number: number;
+  pages: number[] | null;
+  seconds?: number | null; // per page
+  queued?: boolean;
+  unread?: number[];
+  error?: string | null;
 }
 
 export type BlockType = 'heading' | 'paragraph' | 'list' | 'table' | 'image' | 'formula' | 'code';

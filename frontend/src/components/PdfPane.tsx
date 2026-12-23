@@ -5,12 +5,15 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { api } from '../api/client';
 import { pageAtFraction, scrollPageIntoView } from '../hooks/useSyncScroll';
 import { useDocStore } from '../stores/doc';
+import { PDF_CHANGED } from '../stores/scan';
 import { useViewStore } from '../stores/view';
 import { HighlightLayer } from './HighlightLayer';
 import { useTranslationStore } from '../stores/translation';
 import type { Block } from '../types';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+/** what Chinese, Japanese and Korean PDFs need when they name a standard encoding instead of carrying their own */
+const CMAPS = { cMapUrl: '/cmaps/', cMapPacked: true };
 
 interface PageDims {
   width: number; // pt
@@ -61,6 +64,9 @@ function BlockOverlay({
  *  - the text layer (selection, look-up) is built when the browser is idle.
  */
 const bitmaps = new Map<string, ImageBitmap>(); // LRU: oldest first
+/** the same document loaded again after its file has changed: pictures of its pages are not the same */
+const edition = new WeakMap<PDFDocumentProxy, number>();
+let editions = 0;
 const BITMAP_LIMIT = 8;
 function keepBitmap(key: string, bm: ImageBitmap) {
   const prev = bitmaps.get(key);
@@ -166,8 +172,9 @@ function PdfPageView({
     const isCancelled = () => cancelled;
     let task: RenderTask | null = null;
     let page: PDFPageProxy | null = null;
+    let layer: InstanceType<typeof pdfjs.TextLayer> | null = null;
     const dpr = window.devicePixelRatio || 1;
-    const pageKey = `${doc.fingerprints?.[0] ?? ''}:${pageNo}:`;
+    const pageKey = `${doc.fingerprints?.[0] ?? ''}~${edition.get(doc) ?? 0}:${pageNo}:`;
     const key = `${pageKey}${zoom}:${dpr}`;
 
     const textLayer = (viewport: ReturnType<PDFPageProxy['getViewport']>) =>
@@ -175,7 +182,7 @@ function PdfPageView({
         if (cancelled || !page || !textLayerRef.current) return;
         const tl = textLayerRef.current;
         tl.replaceChildren();
-        const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport });
+        layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport });
         layer.render().catch(() => undefined);
       });
 
@@ -239,6 +246,7 @@ function PdfPageView({
       cancelled = true;
       try {
         task?.cancel();
+        layer?.cancel(); // still writing its words: the next one would find them among its own
       } catch {
         /* already finished */
       }
@@ -346,7 +354,7 @@ export function PdfPane({
       try {
         const data = await fetchPdf();
         if (cancelled) return;
-        task = pdfjs.getDocument({ data });
+        task = pdfjs.getDocument({ data, ...CMAPS });
         const doc = await task.promise;
         if (cancelled) return;
         setPdfDoc(doc);
@@ -394,6 +402,60 @@ export function PdfPane({
     // reload only when the document changes (a ref-based token used to change one
     // render late and reloaded the PDF on the first page navigation)
   }, [docId, attempt]);
+
+  // ---- the file was written anew (scanned pages have been read): load it and swap it in ----
+  // The old pages stay on screen until the new ones can take their place.
+  const swapped = useRef<ReturnType<typeof pdfjs.getDocument> | null>(null);
+  useEffect(() => {
+    if (!docId) return;
+    let gone = false;
+    let turn = 0;
+    const on = async (e: Event) => {
+      if (String((e as CustomEvent<{ docId: string }>).detail.docId) !== String(docId)) return;
+      const mine = ++turn;
+      const stale = () => gone || mine !== turn;
+      try {
+        const res = await fetch(api.documentFileUrl(docId), { cache: 'no-store' });
+        if (!res.ok || stale()) return;
+        const task = pdfjs.getDocument({ data: await res.arrayBuffer(), ...CMAPS });
+        const next = await task.promise;
+        const size = async (n: number) => {
+          const v = (await next.getPage(n)).getViewport({ scale: 1 });
+          return { width: v.width, height: v.height };
+        };
+        const sizes: Record<number, PageDims> = {};
+        for (let n = 1; n <= next.numPages && !stale(); n++) sizes[n] = await size(n);
+        // text that is being selected would be lost: wait until that is over
+        const el = scrollRef.current;
+        const selecting = () => {
+          const sel = window.getSelection();
+          return !!sel && !sel.isCollapsed && !!el && el.contains(sel.anchorNode);
+        };
+        for (let i = 0; i < 40 && selecting() && !stale(); i++) await new Promise((r) => window.setTimeout(r, 500));
+        if (stale()) {
+          void task.destroy();
+          return;
+        }
+        edition.set(next, ++editions);
+        const old = swapped.current;
+        swapped.current = task;
+        setPdfDoc(next);
+        setPdfFor(docId);
+        setPageCount(next.numPages);
+        setDims(sizes);
+        window.setTimeout(() => void old?.destroy(), 3000);
+      } catch {
+        /* the pages on screen stay; the next change loads it again */
+      }
+    };
+    window.addEventListener(PDF_CHANGED, on);
+    return () => {
+      gone = true;
+      window.removeEventListener(PDF_CHANGED, on);
+      void swapped.current?.destroy();
+      swapped.current = null;
+    };
+  }, [docId, scrollRef, setPageCount]);
 
   // ---- track current page from scroll position ----
   useEffect(() => {

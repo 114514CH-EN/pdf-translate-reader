@@ -82,6 +82,19 @@ _cleanup_orphans()
 # after an update: re-parse old documents in the background (the page shows a notice)
 documents.upgrade_old_documents(background=True)
 
+
+def _resume_scans() -> None:
+    from .services import scan_job
+
+    def upgraded() -> None:
+        while documents.UPGRADE["left"]:
+            time.sleep(1)
+
+    scan_job.resume(upgraded)
+
+
+_resume_scans()
+
 app.include_router(documents.router)
 app.include_router(papers.router)
 app.include_router(pages.router)

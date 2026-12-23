@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pymupdf as fitz
 
+from . import scan
+
 ASSET_VER = 4  # v4: formula boxes include vector brackets; v3: fraction bars of inline math removed from the background
 BG_SCALE = 2.0  # background raster = 2x PDF pt (crisp up to ~200% zoom)
 ORIG_SCALE = 3.0  # full original render (with text): crops for untranslated blocks / formulas
@@ -168,6 +170,20 @@ def bg_path(doc_dir: Path, page_no: int) -> Path:
     return assets_dir(doc_dir) / f"bg_{page_no:04d}_v{ASSET_VER}.png"
 
 
+def _photo_of(out: Path) -> Path:
+    """The same picture as JPEG: what a scanned page is kept as (grainy paper makes huge PNGs)."""
+    return out.with_suffix(".jpg")
+
+
+def is_photo(page: fitz.Page) -> bool:
+    """The page is a photograph or a scan, not drawn."""
+    try:
+        area = max(page.rect.get_area(), 1)
+        return any(abs((fitz.Rect(i["bbox"]) & page.rect).get_area()) > 0.45 * area for i in page.get_image_info())
+    except Exception:
+        return False
+
+
 def orig_path(doc_dir: Path, page_no: int) -> Path:
     return assets_dir(doc_dir) / f"orig_{page_no:04d}_v{ASSET_VER}.png"
 
@@ -176,13 +192,19 @@ def render_original(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
     """The untouched page at ORIG_SCALE — the reader shows crops of it wherever the
     original glyphs must be kept (untranslated text, formulas, math cells)."""
     out = orig_path(doc_dir, page_no)
-    if out.exists():
-        return out
+    for ready in (out, _photo_of(out)):
+        if ready.exists():
+            return ready
     with fitz.open(pdf_path) as pdf:
         page = pdf.load_page(page_no - 1)
         pix = page.get_pixmap(matrix=fitz.Matrix(ORIG_SCALE, ORIG_SCALE), alpha=False, annots=False)
-        tmp = _tmp_for(out)
-        pix.save(str(tmp))
+        if is_photo(page):
+            out = _photo_of(out)
+            tmp = _tmp_for(out)
+            tmp.write_bytes(pix.tobytes("jpg", jpg_quality=88))
+        else:
+            tmp = _tmp_for(out)
+            pix.save(str(tmp))
     _publish(tmp, out)
     return out
 
@@ -236,13 +258,17 @@ def page_meta(doc_dir: Path, pdf_path: Path, page_no: int, blocks: list[dict]) -
             pass
     text_rects = [b["bbox"] for b in blocks if b.get("type") not in ("table", "image") and b.get("bbox")]
     table_rects = [b["bbox"] for b in blocks if b.get("type") == "table" and b.get("bbox")]
-    with fitz.open(pdf_path) as pdf:
-        page = pdf.load_page(page_no - 1)
-        try:
-            has_graphics = bool(page.get_drawings()) or bool(page.get_image_info())
-        except Exception:
-            has_graphics = True
-        figs = detect_figures(page, text_rects, table_rects) if has_graphics else []
+    read = scan.info(doc_dir, page_no)
+    if read:  # the whole page is a picture: its figures were found when it was read
+        has_graphics, figs = True, read["figures"]
+    else:
+        with fitz.open(pdf_path) as pdf:
+            page = pdf.load_page(page_no - 1)
+            try:
+                has_graphics = bool(page.get_drawings()) or bool(page.get_image_info())
+            except Exception:
+                has_graphics = True
+            figs = detect_figures(page, text_rects, table_rects) if has_graphics else []
     meta = {
         "has_bg": has_graphics,
         "figures": [[round(v, 2) for v in f] for f in figs],
@@ -303,7 +329,7 @@ def inline_math_rects(blocks: list[dict]) -> list[list[float]]:
 def _tmp_for(out: Path) -> Path:
     import uuid
 
-    return out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp.png")
+    return out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp{out.suffix}")
 
 
 def _publish(tmp: Path, out: Path) -> None:
@@ -324,8 +350,10 @@ def _publish(tmp: Path, out: Path) -> None:
 def render_background(doc_dir: Path, pdf_path: Path, page_no: int, math_rects=None) -> Path:
     """``math_rects``: inline-math boxes of text blocks, whose line art is dropped too."""
     out = bg_path(doc_dir, page_no)
-    if out.exists():
-        return out
+    for ready in (out, _photo_of(out)):
+        if ready.exists():
+            return ready
+    read = scan.info(doc_dir, page_no)
     with fitz.open(pdf_path) as pdf:
         page = text_free_page(pdf, page_no)
         if math_rects:
@@ -333,9 +361,20 @@ def render_background(doc_dir: Path, pdf_path: Path, page_no: int, math_rects=No
                 remove_math_line_art(page, math_rects)
             except Exception:
                 pass  # an older PyMuPDF without line-art redaction: keep the plain background
+        photo = is_photo(page)
         pix = page.get_pixmap(matrix=fitz.Matrix(BG_SCALE, BG_SCALE), alpha=False, annots=False)
-        tmp = _tmp_for(out)
-        pix.save(str(tmp))
+        if photo or read:
+            from PIL import Image
+
+            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            if read:  # the writing of a scanned page is part of its picture
+                img = scan.wipe(img, scan.erase_boxes(read), BG_SCALE)
+            out = _photo_of(out)
+            tmp = _tmp_for(out)
+            img.save(tmp, "JPEG", quality=86)
+        else:
+            tmp = _tmp_for(out)
+            pix.save(str(tmp))
     _publish(tmp, out)
     return out
 

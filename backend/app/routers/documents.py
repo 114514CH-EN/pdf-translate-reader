@@ -14,10 +14,11 @@ from fastapi.concurrency import run_in_threadpool
 
 from ..config import UPLOAD_DIR
 from ..db import get_db, rows_to_dicts
+from ..services import ocr, scan, scan_job
 from ..services.convert import OFFICE_EXT, SIMPLE, SLIDE_EXT, ConvertError, office_to_pdf
 from ..services.courses import guess_week
 from ..services.extract import EXTRACT_VER, extract_page, restore_placeholders
-from ..services.structure import build_blocks
+from ..services.page_store import insert_blocks
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -163,10 +164,16 @@ async def ingest_pdf(data: bytes, title: str, source: bytes | None = None, sourc
         n_text = db.execute(
             "SELECT COUNT(*) FROM blocks WHERE doc_id=? AND type!='image' AND trim(text)!=''", (doc_id,)
         ).fetchone()[0]
+    scans = await run_in_threadpool(scan.scanned_pages, pdf_path)
     warning = None
-    if n_text == 0:
-        warning = "未检测到可提取的文字层：这可能是扫描版/图片版 PDF，暂不支持翻译（需先用 OCR 工具转换为可搜索 PDF）。"
-    return {"doc_id": doc_id, "warning": warning}
+    if scans:
+        scan_job.look(doc_id, scans, ocr.available())
+    if (scans and not ocr.available()) or (n_text == 0 and not scans):
+        warning = (
+            "这份 PDF 是扫描的图片，而这个安装里没有文字识别模型，所以只能看、不能翻译。"
+            if scans else "这份 PDF 里没有找到文字，所以没有可以翻译的内容。"
+        )
+    return {"doc_id": doc_id, "warning": warning, "scanned": len(scans) if ocr.available() else 0}
 
 
 PAPER = {"a4": (595.0, 842.0), "letter": (612.0, 792.0), "a4-landscape": (842.0, 595.0)}
@@ -210,6 +217,7 @@ def add_blank_page(doc_id: int):
         last = db.execute("SELECT width, height FROM pages WHERE doc_id=? ORDER BY page_no DESC LIMIT 1", (doc_id,)).fetchone()
     if row is None or not row["file_path"] or not Path(row["file_path"]).exists():
         raise HTTPException(404, "文档不存在")
+    _not_while_reading(doc_id)
     if (row["page_count"] or 0) >= 500:
         raise HTTPException(400, "页数太多了")
     path = Path(row["file_path"])
@@ -358,8 +366,14 @@ def _renumber(db, doc_id: int, order: list[int]) -> None:
                (len(order), max(1, len(order)), doc_id))
 
 
+def _not_while_reading(doc_id: int) -> None:
+    if scan_job.busy(doc_id):
+        raise HTTPException(409, "正在识别扫描页，等它完成（或先停止识别）再增删、移动页面")
+
+
 def _rewrite_pages(doc_id: int, order: list[int], drop: int | None = None) -> None:
     """Write the PDF with its pages in ``order`` and move every record that names a page."""
+    _not_while_reading(doc_id)
     with get_db() as db:
         row = db.execute("SELECT file_path FROM documents WHERE id=?", (doc_id,)).fetchone()
     path = Path(row["file_path"])
@@ -381,6 +395,7 @@ def _rewrite_pages(doc_id: int, order: list[int], drop: int | None = None) -> No
     # everything cached per page number is stale now
     shutil.rmtree(_doc_dir(doc_id) / "assets", ignore_errors=True)
     shutil.rmtree(_doc_dir(doc_id) / "imgtr", ignore_errors=True)
+    scan.renumber(_doc_dir(doc_id), order)
 
 
 @router.delete("/{doc_id}/pages/{page_no}")
@@ -421,12 +436,19 @@ def _extract_document(doc_id: int, pdf_path: Path, db=None) -> None:
         return
     img_dir = _doc_dir(doc_id) / "images"
     shutil.rmtree(_doc_dir(doc_id) / "assets", ignore_errors=True)  # cached page meta depends on blocks
+    can_read = ocr.available()
     doc = fitz.open(pdf_path)
     try:
         db.execute("DELETE FROM pages WHERE doc_id=?", (doc_id,))
         for page_no in range(doc.page_count):
             page = doc.load_page(page_no)
-            payload = extract_page(page, img_dir)
+            read = scan.info(_doc_dir(doc_id), page_no + 1)
+            if read:
+                payload = {**scan.payload(read), "ver": EXTRACT_VER, "width": round(page.rect.width, 2), "height": round(page.rect.height, 2)}
+            elif can_read and scan.is_scan(page):
+                payload = {**scan.blank_payload(page), "ver": EXTRACT_VER}  # its text comes later (scan_job)
+            else:
+                payload = extract_page(page, img_dir)
             cur = db.execute(
                 "INSERT INTO pages (doc_id, page_no, width, height, extract_json, status)"
                 " VALUES (?, ?, ?, ?, ?, 'done')",
@@ -439,29 +461,7 @@ def _extract_document(doc_id: int, pdf_path: Path, db=None) -> None:
                 ),
             )
             page_id = cur.lastrowid
-            blocks = build_blocks(payload, page_no + 1)
-            for b in blocks:
-                db.execute(
-                    "INSERT INTO blocks (doc_id, page_id, page_no, order_idx, type, level,"
-                    " bbox_json, style_json, meta_json, text, font_size, bold, list_marker, stable_key)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        doc_id,
-                        page_id,
-                        b["page_no"],
-                        b["order_idx"],
-                        b["type"],
-                        b["level"],
-                        json.dumps(b["bbox"]),
-                        json.dumps(b["style"], ensure_ascii=False),
-                        json.dumps(b["meta"], ensure_ascii=False),
-                        b["text"],
-                        b["font_size"],
-                        b["bold"],
-                        b["list_marker"],
-                        b["stable_key"],
-                    ),
-                )
+            insert_blocks(db, doc_id, page_id, page_no + 1, payload)
         db.execute(
             "UPDATE documents SET page_count=?, updated_at=datetime('now') WHERE id=?",
             (doc.page_count, doc_id),
@@ -477,6 +477,11 @@ def _norm(text: str) -> str:
 
 
 def reextract_document(doc_id: int) -> int:
+    with scan_job.WRITE:  # not while scanned pages are being put in
+        return _reextract_document(doc_id)
+
+
+def _reextract_document(doc_id: int) -> int:
     """Re-run extraction for an existing document, keeping translations & notes.
 
     Translations / notes are carried over to the new block with the same page,
@@ -960,7 +965,7 @@ def get_document(doc_id: int):
     except ValueError:
         paper = None
     # src_edits: blocks of the original the reader has edited; paper: title, authors, DOI… if known
-    return {**dict(row), "src_edits": edits["n"], "paper": paper}
+    return {**dict(row), "src_edits": edits["n"], "paper": paper, "scan_number": scan_job.number(doc_id)}
 
 
 @router.get("/{doc_id}/file")
@@ -1003,5 +1008,31 @@ def delete_document(doc_id: int):
         if row is None:
             raise HTTPException(404, "文档不存在")
         db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
-    shutil.rmtree(_doc_dir(doc_id), ignore_errors=True)
+    scan_job.forget(doc_id)
+    with scan_job.WRITE:
+        shutil.rmtree(_doc_dir(doc_id), ignore_errors=True)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ scanned pages
+@router.get("/{doc_id}/scan")
+def scan_status(doc_id: int, page: int | None = None, since: int = 0):
+    with get_db() as db:
+        if db.execute("SELECT 1 FROM documents WHERE id=?", (doc_id,)).fetchone() is None:
+            raise HTTPException(404, "文档不存在")
+    return scan_job.status(doc_id, page, since)
+
+
+@router.post("/{doc_id}/scan")
+def scan_start(doc_id: int, page: int = 1):
+    if not ocr.available():
+        raise HTTPException(503, "这个安装里没有文字识别模型")
+    if not scan_job.start(doc_id, page):
+        raise HTTPException(400, "没有需要识别的扫描页")
+    return scan_job.status(doc_id, page)
+
+
+@router.delete("/{doc_id}/scan")
+def scan_stop(doc_id: int):
+    scan_job.stop(doc_id)
+    return scan_job.status(doc_id)

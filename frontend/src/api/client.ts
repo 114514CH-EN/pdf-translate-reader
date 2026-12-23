@@ -22,6 +22,7 @@ import type {
   TestConnectionResult,
   TranslateRequest,
   PaperInfo,
+  ScanStatus,
   PaperIndex,
   Course,
   CourseMessage,
@@ -203,6 +204,17 @@ export const api = {
 
   getDocument(id: string): Promise<DocDetail> {
     return request<DocDetail>(`/documents/${encodeURIComponent(id)}`);
+  },
+
+  /** 扫描页: how far the reading is; `page` is where the reader is, `since` the last publishing they have */
+  getScan(id: string, page: number, since: number): Promise<ScanStatus> {
+    return request<ScanStatus>(`/documents/${encodeURIComponent(id)}/scan?page=${page}&since=${since}`);
+  },
+  startScan(id: string, page: number): Promise<ScanStatus> {
+    return request<ScanStatus>(`/documents/${encodeURIComponent(id)}/scan?page=${page}`, { method: 'POST' });
+  },
+  stopScan(id: string): Promise<ScanStatus> {
+    return request<ScanStatus>(`/documents/${encodeURIComponent(id)}/scan`, { method: 'DELETE' });
   },
 
   deleteDocument(id: string): Promise<void> {

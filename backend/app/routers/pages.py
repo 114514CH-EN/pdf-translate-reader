@@ -123,6 +123,10 @@ def get_page_blocks(doc_id: int, page_no: int, lang: str = "zh"):
     }
 
 
+def _kind(path: Path) -> str:
+    return "image/jpeg" if path.suffix == ".jpg" else "image/png"  # scanned pages are kept as JPEG
+
+
 @router.get("/{page_no}/background.png")
 def get_page_background(doc_id: int, page_no: int):
     doc_dir, pdf_path = _doc_paths(doc_id)
@@ -135,7 +139,7 @@ def get_page_background(doc_id: int, page_no: int):
         path = page_assets.render_background(doc_dir, pdf_path, page_no, page_assets.inline_math_rects(blocks))
     except (ValueError, IndexError) as e:
         raise HTTPException(404, "页面不存在") from e
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+    return FileResponse(path, media_type=_kind(path), headers={"Cache-Control": "max-age=86400"})
 
 
 @router.get("/{page_no}/original.png")
@@ -145,7 +149,7 @@ def get_page_original(doc_id: int, page_no: int):
         path = page_assets.render_original(doc_dir, pdf_path, page_no)
     except (ValueError, IndexError) as e:
         raise HTTPException(404, "页面不存在") from e
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+    return FileResponse(path, media_type=_kind(path), headers={"Cache-Control": "max-age=86400"})
 
 
 @router.get("/{page_no}/thumb.jpg")

@@ -365,6 +365,28 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.scan-banner .jobs-progress {
+  flex: 0 1 220px;
+}
+
+.scan-banner .scan-hint {
+  color: var(--text-dim);
+  min-width: 0;
+}
+
+.scan-banner .scan-said {
+  color: inherit;
+}
+
+.scan-banner .btn {
+  flex: none;
+}
+
+/* its buttons stand at the end, wherever the words stop */
+.scan-banner .btn:first-of-type {
+  margin-left: auto;
+}
+
 /* ===== toolbar ===== */
 .toolbar {
   flex: none;

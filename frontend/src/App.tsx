@@ -23,6 +23,8 @@ import { PagedReader } from './components/PagedReader';
 import { KeepPlace } from './hooks/useKeepPlace';
 import { turnPage } from './lib/turn';
 import { JobsProgressBanner } from './components/JobsProgressBanner';
+import { ScanBanner } from './components/ScanBanner';
+import { useScanStore } from './stores/scan';
 import { UploadDropZone } from './components/UploadDropZone';
 import { useSyncScroll } from './hooks/useSyncScroll';
 import { useJobEvents } from './hooks/useJobEvents';
@@ -91,6 +93,8 @@ export default function App() {
   const paged = useViewStore(pagedKind);
   const spread = useViewStore((s) => s.spread);
   const thumbsOpen = useViewStore((s) => s.thumbsOpen);
+  // scanned pages: they are read in the background and come in while one is reading
+  useEffect(() => (activeId ? useScanStore.getState().watch(String(activeId)) : undefined), [activeId]);
   // 返回 belongs to the document it was made in
   useEffect(() => useViewStore.getState().dropJumpHistory(), [activeId]);
   const setLeftPanePct = useViewStore((s) => s.setLeftPanePct);
@@ -402,6 +406,7 @@ export default function App() {
           </div>
         )}
         {job && activeId && <JobsProgressBanner docId={activeId} />}
+        {activeId && !homeOpen && <ScanBanner docId={String(activeId)} />}
 
         <Toolbar />
         <ProgressStrip />

@@ -4,6 +4,7 @@ import { useDocStore } from '../stores/doc';
 import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { usePaperIndex } from '../stores/paperIndex';
+import { SCAN_DONE } from '../stores/scan';
 import { useSettingsStore } from '../stores/settings';
 import { useViewStore } from '../stores/view';
 import type { AssistantMode } from '../types';
@@ -66,6 +67,15 @@ export function AssistantTab({ docId }: { docId: string }) {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, streamingText]);
+
+  // a scanned document can be summed up once its pages have been read
+  useEffect(() => {
+    const on = () => {
+      if (!useChatStore.getState().summaryMd && !useChatStore.getState().notConfigured) void refreshSummary();
+    };
+    window.addEventListener(SCAN_DONE, on);
+    return () => window.removeEventListener(SCAN_DONE, on);
+  }, [refreshSummary]);
 
   const page = () => useViewStore.getState().currentPage;
   const doSend = async (text: string) => {
