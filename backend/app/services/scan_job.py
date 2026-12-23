@@ -18,7 +18,7 @@ import pymupdf as fitz
 from ..config import UPLOAD_DIR
 from ..db import get_db
 from . import ocr, scan
-from .extract import EXTRACT_VER
+from .extract import EXTRACT_VER, extract_page
 from .page_store import insert_blocks
 
 BATCHES = (1, 3, 8, 20, 45, 90)
@@ -138,7 +138,10 @@ def _examine(doc_id: int) -> list[int]:
     if path is None:
         return []
     pages = scan.scanned_pages(path)
-    scan.save_state(_dir(doc_id), {"pages": pages, "on": False})
+    # a picture or two in a long document are hardly worth asking about; the menu can still do it
+    with fitz.open(path) as pdf:
+        few = len(pages) < 3 and len(pages) < 0.3 * pdf.page_count
+    scan.save_state(_dir(doc_id), {"pages": pages, "on": False, "no": few})
     return pages
 
 
@@ -147,8 +150,10 @@ def status(doc_id: int, near: int | None = None, since: int = 0) -> dict:
     changed after it (null: no idea, load everything)."""
     d = _dir(doc_id)
     st = scan.load_state(d)
-    pages = st["pages"] if st and "pages" in st else _examine(doc_id)
-    st = st or {}
+    if not st or "pages" not in st:
+        _examine(doc_id)
+        st = scan.load_state(d) or {"pages": []}
+    pages = st["pages"]
     with _lock:
         job = _jobs.get(doc_id)
         if job:
@@ -179,7 +184,7 @@ def status(doc_id: int, near: int | None = None, since: int = 0) -> dict:
         out["seconds"] = round(sum(job.took[-8:]) / len(job.took[-8:]), 1) if job.took else None
         out["queued"] = waiting and not job.took
     if state == "done":
-        out["unread"] = [n for n in pages if scan.info(d, n) is None]
+        out["unread"] = [n for n in pages if scan.failed(d, n)]
     return out
 
 
@@ -277,6 +282,12 @@ def publish(doc_id: int, read: dict[int, dict]) -> bool:
                 db.execute("UPDATE documents SET file_hash=? WHERE id=?", (hashlib.sha256(src.read_bytes()).hexdigest(), doc_id))
         good = {n: r for n, r in read.items() if r["lines"]}
         sizes: dict[int, tuple[float, float]] = {}
+        pictures: dict[int, dict] = {}  # pages that stay what they were: a photo, handwriting
+        if len(good) < len(read):
+            with fitz.open(path) as pdf:
+                for n in read:
+                    if n not in good:
+                        pictures[n] = extract_page(pdf.load_page(n - 1), d / "images")
         if good:
             tmp = path.with_suffix(".tmp.pdf")
             pdf = fitz.open(path)
@@ -291,6 +302,11 @@ def publish(doc_id: int, read: dict[int, dict]) -> bool:
             if not _replace(tmp, path):
                 return False
         with get_db() as db:
+            for n, payload in pictures.items():
+                page = db.execute("SELECT id FROM pages WHERE doc_id=? AND page_no=?", (doc_id, n)).fetchone()
+                if page and not db.execute("SELECT 1 FROM blocks WHERE page_id=? LIMIT 1", (page["id"],)).fetchone():
+                    db.execute("UPDATE pages SET extract_json=? WHERE id=?", (json.dumps(payload, ensure_ascii=False), page["id"]))
+                    insert_blocks(db, doc_id, page["id"], n, payload)
             for n, r in sorted(good.items()):
                 page = db.execute("SELECT id FROM pages WHERE doc_id=? AND page_no=?", (doc_id, n)).fetchone()
                 if page is None:

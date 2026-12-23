@@ -86,6 +86,12 @@ def test_what_is_a_scan():
     assert scan.is_scan(pdf[0])  # the hidden text of a scanner is no text
     pdf[0].insert_text((40, 60), "but a slide with a picture behind it and words on top is one")
     assert not scan.is_scan(pdf[0])
+    stamped = fitz.open(stream=_pdf(_picture(text)), filetype="pdf")
+    stamped[0].insert_text((200, 474), "Page 12 of 340, library copy", fontsize=7)
+    assert scan.is_scan(stamped[0])  # small print in the margin does not make it a text page
+    titled = fitz.open(stream=_pdf(_picture(text)), filetype="pdf")
+    titled[0].insert_text((60, 200), "Thank you", fontsize=40)
+    assert not scan.is_scan(titled[0])  # a slide: a photo with its title on top
     empty = fitz.open()
     assert not scan.is_scan(empty.new_page())
 
@@ -134,6 +140,37 @@ def test_table_and_figure():
     assert any(x["text"].startswith("Figure 1: The voltage") for x in _blocks(d))
 
 
+LEFT = ("Every signal can be seen in", "two ways. Over time it shows", "when something happens. Over", "frequency it shows how fast",
+        "things change. Nothing is lost", "between the two views.")
+RIGHT = ("Filters are easier to describe", "over frequency. A low-pass", "filter keeps the slow parts of", "a signal and removes the fast",
+         "ones, whatever the signal is", "that comes in.")
+
+
+def test_columns_below_a_wide_paragraph():
+    """Two columns on a part of the page only, one column starting a new paragraph."""
+    d = fitz.open()
+    p = d.new_page(width=W, height=H)
+    p.insert_text((40, 60), "Two views of a signal", fontsize=17, fontname="hebo")
+    p.insert_text((40, 90), "This page begins with a paragraph that runs across the whole of it,\nand goes on in two columns.",
+                  fontsize=11, fontname="tiro", lineheight=1.25)
+    p.insert_text((40, 150), "\n".join(LEFT), fontsize=11, fontname="tiro", lineheight=1.2)
+    p.insert_text((230, 150), "\n".join(RIGHT), fontsize=11, fontname="tiro", lineheight=1.2)
+    p.insert_text((40, 236), "A last line under both of them ends the page.", fontsize=11, fontname="tiro")
+    texts = [b["text"].replace("\n", " ") for b in _blocks(_read(_picture(d)))]
+    assert " ".join(LEFT) in texts and " ".join(RIGHT) in texts
+    assert texts.index(" ".join(LEFT)) < texts.index(" ".join(RIGHT))
+    assert any(t.startswith("This page begins") and t.endswith("two columns.") for t in texts)
+
+
+def test_a_photo_is_not_taken_for_a_leaning_page():
+    img = _picture(_sheet())
+    dr = ImageDraw.Draw(img)
+    for i in range(14):  # a striped roof, say: many parallel edges that lean
+        dr.line([(60, 560 + i * 24), (930, 560 + i * 24 - 60)], fill=(60, 50, 50), width=9)
+    d = _read(img)
+    assert abs(d["lean"]) <= 0.15 and any(b["text"] == BODY for b in _blocks(d))
+
+
 def test_formulas_keep_their_picture():
     s = _sheet()
     p = s[0]
@@ -154,14 +191,18 @@ def _symbols() -> str:
     return ""
 
 
-def test_handwriting_is_left_alone():
+def _scribbles() -> Image.Image:
     img = Image.new("RGB", (992, 1133), (250, 248, 240))
     dr = ImageDraw.Draw(img)
     rng = np.random.default_rng(2)
     for y in range(120, 1000, 70):  # scribbles
         pts = [(80 + i * 9, y + int(v)) for i, v in enumerate(rng.normal(0, 13, 85))]
         dr.line(pts, fill=(30, 30, 90), width=3)
-    d = _read(img)
+    return img
+
+
+def test_handwriting_is_left_alone():
+    d = _read(_scribbles())
     assert d["lines"] == [] or len(_blocks(d)) <= 2
 
 
@@ -301,6 +342,28 @@ def test_an_older_document_gets_an_offer(client, monkeypatch):
     assert json.loads((UPLOAD_DIR / str(i) / "scan" / "state.json").read_text())["no"] is True
     normal = _up(client, _sheet().tobytes())
     assert normal["scanned"] == 0 and client.get(f"/api/documents/{normal['doc_id']}/scan").json()["state"] == "none"
+
+
+def test_pages_without_print_stay_pictures(client):
+    i = _up(client, _pdf(_picture(_sheet()), Image.new("RGB", (992, 1133), (90, 120, 150))))["doc_id"]
+    s = _wait(client, i)
+    assert s["state"] == "done" and s["done"] == 2 and s["unread"] == []  # a photo is no failure
+    kinds = [b["type"] for b in client.get(f"/api/documents/{i}/pages/2/blocks").json()["blocks"]]
+    assert kinds == ["image"]  # as before there was any of this: its text can still be asked for
+    assert client.post(f"/api/documents/{i}/reextract").status_code == 200
+    assert client.get(f"/api/documents/{i}/scan").json()["state"] == "done"
+
+
+def test_one_picture_in_a_long_document_is_not_worth_a_question(client):
+    d = fitz.open(stream=_pdf(_picture(_sheet())), filetype="pdf")
+    for _ in range(5):
+        d.new_page(width=W, height=H).insert_text((40, 80), "Real text on this page, enough of it.")
+    i = _up(client, d.tobytes())["doc_id"]
+    _wait(client, i)
+    import shutil
+
+    shutil.rmtree(UPLOAD_DIR / str(i) / "scan")  # as if imported by an older version
+    assert client.get(f"/api/documents/{i}/scan").json()["state"] == "declined"
 
 
 def test_a_locked_file_is_tried_again(tmp_path, monkeypatch):

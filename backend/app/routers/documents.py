@@ -445,7 +445,7 @@ def _extract_document(doc_id: int, pdf_path: Path, db=None) -> None:
             read = scan.info(_doc_dir(doc_id), page_no + 1)
             if read:
                 payload = {**scan.payload(read), "ver": EXTRACT_VER, "width": round(page.rect.width, 2), "height": round(page.rect.height, 2)}
-            elif can_read and scan.is_scan(page):
+            elif can_read and not scan.was_read(_doc_dir(doc_id), page_no + 1) and scan.is_scan(page):
                 payload = {**scan.blank_payload(page), "ver": EXTRACT_VER}  # its text comes later (scan_job)
             else:
                 payload = extract_page(page, img_dir)

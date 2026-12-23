@@ -31,7 +31,9 @@ VER = 1
 DPI = 200
 K = 72 / DPI  # pixels → points
 
-_WORD = re.compile(r"^[(\[“\"'‘]*[A-Za-zÀ-ÿ][a-zà-ÿ’'\-]+(?:[A-Za-zà-ÿ’'\-]*)[)\]”\"'’.,;:!?]*$")
+_WORD = re.compile(
+    r"^[(\[“\"'‘—–-]*(?:[A-Za-zÀ-ÿ][a-zà-ÿ’']+(?:[A-Z][a-zà-ÿ]+)*|[A-ZÀ-Ý]{3,})"
+    r"(?:[-–—/’'&]{1,2}[A-Za-zÀ-ÿ]+)*[-–—]?[)\]”\"'’.,;:!?]*$")
 _SHORT = {"a", "i", "is", "of", "to", "in", "on", "at", "by", "an", "as", "or", "if", "it", "we", "be", "no", "so", "do", "up", "us"}
 _NUMBER = re.compile(r"^[\[(]*[\d][\d.,:;/%()\-–]*[\])]*[.,;:]?$")
 _CJK = re.compile(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]")
@@ -61,17 +63,28 @@ def info(doc_dir: Path, page_no: int) -> dict | None:
     return d if d.get("lines") else None
 
 
+def failed(doc_dir: Path, page_no: int) -> bool:
+    """There was writing on it, but it could not be made out."""
+    try:
+        return bool(json.loads(_side(doc_dir, page_no).read_text(encoding="utf-8")).get("unread"))
+    except (OSError, ValueError):
+        return False
+
+
 def was_read(doc_dir: Path, page_no: int) -> bool:
     return _side(doc_dir, page_no).is_file()
 
 
-def visible_text(page: fitz.Page) -> int:
-    """How many characters one can actually see (a scanner's own hidden text does not count)."""
+def visible_text(page: fitz.Page, margins: bool = True) -> int:
+    """How many characters one can actually see (a scanner's own hidden text does not count).
+    ``margins``: with the small print at the top and the bottom — a page number, a stamp."""
     n = 0
+    top, bottom = page.rect.y0 + 0.07 * page.rect.height, page.rect.y1 - 0.07 * page.rect.height
     try:
         for sp in page.get_texttrace():
             if sp.get("type") != 3 and (sp.get("opacity") if sp.get("opacity") is not None else 1) > 0.05:
-                n += sum(1 for c in sp.get("chars") or () if c[0] > 32)
+                small = not margins and (sp.get("size") or 0) < 13
+                n += sum(1 for c in sp.get("chars") or () if c[0] > 32 and not (small and not top < c[2][1] < bottom))
                 if n > 400:
                     break
     except Exception:  # noqa: BLE001
@@ -87,7 +100,7 @@ def is_scan(page: fitz.Page) -> bool:
         if cover < 0.45:
             if (page.get_text() or "").strip() or sum(1 for _ in page.get_bboxlog()) < 150:
                 return False  # below: no text, but hundreds of shapes — letters drawn as outlines
-        return visible_text(page) < 25
+        return visible_text(page, margins=False) < 4  # (a slide with a photo behind its title has more)
     except Exception:  # noqa: BLE001
         return False
 
@@ -168,6 +181,38 @@ def _band(mask: np.ndarray) -> tuple[int, int]:
     return int(run[0]), int(run[-1]) + 1
 
 
+def _lines_in(img: Image.Image, gray: np.ndarray, box, depth: int = 0) -> list[dict]:
+    """The detector sometimes runs over the space between two columns: one box, two texts. Such a
+    gap is far wider than the other spaces of the line (those of a typewriter are wide as well)."""
+    ln = _line(img, gray, box)
+    if ln is None:
+        return []
+    holes = ln.pop("holes", [])
+    h = box[3] - box[1]
+    if depth < 3 and holes and box[2] - box[0] > 6 * h:
+        a, b = max(holes, key=lambda g: g[1] - g[0])
+        others = [y - x for x, y in holes if (x, y) != (a, b)]
+        if b - a > (max(0.85 * h, 2.7 * float(np.median(others))) if len(others) >= 2 else 1.6 * h):
+            left, right = (box[0], box[1], box[0] + a + 2, box[3]), (box[0] + b - 2, box[1], box[2], box[3])
+            return _lines_in(img, gray, left, depth + 1) + _lines_in(img, gray, right, depth + 1)
+    return [ln]
+
+
+def _latin(chars: list) -> None:
+    """Among Latin letters the reader now and then takes the Chinese twin of a sign."""
+    if any(_CJK.match(c.c) and c.c != "一" for c in chars):
+        return
+    for c in chars:
+        o = ord(c.c[0])
+        if 0xFF01 <= o <= 0xFF5E:
+            c.c = chr(o - 0xFEE0)
+        elif c.c in _TWINS and len(chars) > 1:
+            c.c = _TWINS[c.c]
+
+
+_TWINS = {"一": "—", "。": ".", "、": ",", "《": "«", "》": "»", "【": "[", "】": "]"}
+
+
 def _gaps(mask: np.ndarray, xh: float) -> list[tuple[int, int]]:
     """Where a line has nothing for longer than between two letters: (from, to) in pixels."""
     empty = np.concatenate(([False], ~mask.any(axis=0), [False]))
@@ -238,8 +283,13 @@ def _line(img: Image.Image, gray: np.ndarray, box) -> dict | None:
                 chars, used = again, (y0 + t, y0 + b)
     if not chars:
         return None
+    _latin(chars)
     if small_gaps := _gaps(mask[max(0, int(top - 0.5 * xh)): int(bottom + 0.15 * xh)], xh):
         chars = _spaced(chars, small_gaps, x1 - x0, xh)
+    at = [(c.x0 + c.x1) / 2 * (x1 - x0) for c in chars if c.c.isspace()]
+    # (every space has one gap; those between the letters of a typewriter are nearly as wide)
+    holes = {max(near, key=lambda g: g[1] - g[0]) for m in at
+             if (near := [(a, b) for a, b in small_gaps if a - 0.8 * xh <= m <= b + 0.8 * xh])}
     text = "".join(c.c for c in chars)
     ink = g[mask]
     ys, xs = np.nonzero(mask)
@@ -251,17 +301,17 @@ def _line(img: Image.Image, gray: np.ndarray, box) -> dict | None:
     colour = np.median(core, axis=0)
     return {
         "box": [int(x0 + xs.min()), int(y0 + ys.min()), int(x0 + xs.max()) + 1, int(y0 + ys.max()) + 1],
-        "text": text, "score": round(ocr.certainty(chars), 3),
+        "text": text, "score": round(ocr.certainty(chars), 3), "holes": sorted(holes),
         "chars": chars, "x": (x0, x1), "rows": used,
         "xh": xh, "base": y0 + bottom, "top": y0 + top,
         "stroke": 2 * float(mask.sum()) / max(float(edge), 1.0),
-        "colour": _colour(colour, dark), "ink": float(ink.size),
+        "colour": _colour(colour, dark, paper), "ink": float(ink.size),
     }
 
 
-def _colour(c: np.ndarray, dark: bool) -> int:
+def _colour(c: np.ndarray, dark: bool, paper: int) -> int:
     r, g, b = (int(v) for v in c)
-    if dark and max(r, g, b) < 115 and max(r, g, b) - min(r, g, b) < 40:
+    if dark and max(r, g, b) < 0.66 * paper and max(r, g, b) - min(r, g, b) < 42:
         return 0  # ink that printed grey, or paper showing through, is still black
     if not dark and min(r, g, b) > 190:
         return 0xFFFFFF
@@ -373,6 +423,11 @@ def _paper(img: Image.Image) -> tuple[int, int, int]:
     return tuple(int(v) for v in np.percentile(small, 75, axis=0))  # type: ignore[return-value]
 
 
+def _flat(boxes) -> float:
+    long = sorted((b for b in boxes if b[2] - b[0] > 5 * (b[3] - b[1])), key=lambda b: b[0] - b[2])[:25]
+    return float(np.median([b[3] - b[1] for b in long])) if long else 1e9
+
+
 def read_page(page: fitz.Page) -> dict:
     return read_image(*render(page))
 
@@ -387,21 +442,27 @@ def read_image(img: Image.Image, width: float) -> dict:
     if turn:
         img = img.transpose({90: Image.ROTATE_90, 180: Image.ROTATE_180, 270: Image.ROTATE_270}[turn])
     lean = skew(img)
-    if lean:
-        img = img.rotate(lean, resample=Image.BICUBIC, fillcolor=_paper(img))
-    if turn or lean:
+    if turn:
         boxes = ocr.detect(img, side)
+    if lean:
+        level = img.rotate(lean, resample=Image.BICUBIC, fillcolor=_paper(img))
+        found = ocr.detect(level, side)
+        # the box of a long line that leans is taller than the line: it has to have become flatter
+        # (the edges of a photo or a drawing can pretend to an angle, too)
+        if found and boxes and _flat(found) < 0.985 * _flat(boxes):
+            img, boxes = level, found
+        else:
+            lean = 0.0
     gray = np.asarray(img.convert("L"))
 
     lines = []
-    for box in boxes:
-        ln = _line(img, gray, box)
-        if ln is None or (ln["score"] < 0.45 and not ln.get("side")):
+    for ln in (ln for box in boxes for ln in _lines_in(img, gray, box)):
+        if ln["score"] < 0.45 and not ln.get("side"):
             continue
         lines.append(ln)
     _sizes([ln for ln in lines if not ln.get("side")])
     # (every stroke is about 0.8 pixels thicker than it is, by the blur of its edges)
-    weight = lambda ln: (ln["stroke"] - 0.8) / ln["xh"]  # noqa: E731
+    weight = lambda ln: (ln["stroke"] - 0.8) / ln["em"]  # noqa: E731
     strokes = [weight(ln) for ln in lines if ln.get("xh") and len(ln["text"]) >= 6 and not ln.get("side")]
     usual = float(np.median(strokes)) if strokes else 0.0
     out = []
@@ -423,10 +484,11 @@ def read_image(img: Image.Image, width: float) -> dict:
     figures, formulas, grids = _pictures(gray, lines, out, k)
     said = sum(len(ln["text"]) for ln in out)
     sure = sum(len(ln["text"]) * ln["score"] for ln in out) / max(1, said)
-    plain = sum(len(w["t"]) for ln in out for w in ln["words"] if not w["m"])
-    if said and (sure < 0.72 or (said > 60 and plain < 0.25 * said and sure < 0.85)):
+    plain = sum(len(w["t"]) for ln in out for w in ln["words"]
+                if not w["m"] and (_CJK.search(w["t"]) or (len(w["t"]) >= 3 and _WORD.match(w["t"]))))
+    if said and (sure < 0.72 or (sure < 0.92 and plain < 0.35 * said)):
         # handwriting, or too faint: a wrong reading is worse than the picture alone
-        return {"ver": VER, "turn": 0, "lean": 0.0, "unread": True, "lines": [], "formulas": [], "figures": []}
+        return {"ver": VER, "turn": 0, "lean": 0.0, "unread": said >= 40, "lines": [], "formulas": [], "figures": []}
     return {"ver": VER, "turn": turn, "lean": lean, "paper": list(_paper(img)), "width": round(img.width * k, 2), "height": round(img.height * k, 2),
             "lines": out, "formulas": formulas, "figures": figures, "grids": grids}
 
@@ -591,6 +653,11 @@ def _pictures(gray: np.ndarray, raw: list[dict], lines: list[dict], k: float) ->
             if (m[2] - m[0]) * (m[3] - m[1]) < (5 * size) ** 2 and near(f, m, 1.2 * size, 1.2 * size):
                 x = [min(x[0], m[0]), min(x[1], m[1]), max(x[2], m[2]), max(x[3], m[3])]
         f[:] = [x[0] - 0.4 * size, x[1] - 0.4 * size, x[2] + 0.4 * size, x[3] + 0.4 * size]
+    def drawn(f) -> float:
+        z = bare[max(0, int(f[1]) // step): int(f[3]) // step, max(0, int(f[0]) // step): int(f[2]) // step]
+        return float(z.mean()) if z.size else 0.0
+
+    figs = [f for f in figs if not (written(f) > 0.2 and drawn(f) < 0.04)]  # a frame with gaps around text
     page_area = gray.shape[0] * gray.shape[1]
     figs = [f for f in figs if (f[2] - f[0]) * (f[3] - f[1]) < 0.85 * page_area]
     pt = lambda b: [round(v * k, 2) for v in b]  # noqa: E731
@@ -598,67 +665,114 @@ def _pictures(gray: np.ndarray, raw: list[dict], lines: list[dict], k: float) ->
 
 
 # ------------------------------------------------------------------ the page payload
-def _columns(lines: list[dict], width: float) -> None:
-    """Which column a line stands in: 0 across the page, 1 left, 2 right (two-column pages only)."""
-    for ln in lines:
-        ln["col"] = 0
-    if len(lines) < 12:
-        return
-    best = None
-    for x in np.linspace(0.36 * width, 0.64 * width, 29):
-        left = sum(1 for ln in lines if ln["box"][2] <= x + 1)
-        right = sum(1 for ln in lines if ln["box"][0] >= x - 1)
-        across = len(lines) - left - right
-        if min(left, right) >= 0.28 * len(lines) and across <= 0.25 * len(lines) and (best is None or across < best[0]):
-            best = (across, float(x))
-    if best is None:
-        return
-    x = best[1]
-    # columns of text run to the gutter; the columns of a table do not
-    wide = lambda ln: ln["box"][2] - ln["box"][0] > 0.26 * width  # noqa: E731
-    if sum(1 for ln in lines if wide(ln)) < 0.4 * len(lines):
-        return
-    for ln in lines:
-        ln["col"] = 1 if ln["box"][2] <= x + 1 else 2 if ln["box"][0] >= x - 1 else 0
+def _chains(lines: list[dict]) -> list[list[dict]]:
+    """Lines that stand under each other, at the distance of lines: the columns of a page fall
+    apart by themselves, wherever on the page there are any."""
+    lines = sorted(lines, key=lambda ln: ln["base"])
+
+    def under(a: dict) -> dict | None:
+        best = None
+        for b in lines:
+            gap = b["base"] - a["base"]
+            if gap < 0.55 * a["size"] or gap > 1.95 * max(a["size"], b["size"]):
+                continue
+            over = min(a["box"][2], b["box"][2]) - max(a["box"][0], b["box"][0])
+            if over < 0.5 * min(a["box"][2] - a["box"][0], b["box"][2] - b["box"][0]):
+                continue
+            if best is None or gap < best[0] - 0.3 * a["size"] or (gap < best[0] + 0.3 * a["size"] and over > best[2]):
+                best = (gap, b, over)
+        return best[1] if best else None
+
+    follow = {id(a): under(a) for a in lines}
+    above: dict[int, list[dict]] = {}
+    for a in lines:
+        if follow[id(a)] is not None:
+            above.setdefault(id(follow[id(a)]), []).append(a)
+    out, placed = [], set()
+    for a in lines:
+        if id(a) in placed:
+            continue
+        chain = [a]
+        placed.add(id(a))
+        while True:
+            n = follow[id(chain[-1])]
+            # two lines over one (a heading across two columns, the end of a table): it starts anew
+            if n is None or id(n) in placed or len(above[id(n)]) > 1:
+                break
+            chain.append(n)
+            placed.add(id(n))
+        out.append(chain)
+    return out
 
 
-def _paragraphs(lines: list[dict], width: float, others: list[dict]) -> list[list[dict]]:
-    """Lines of text that belong together, from their distance, size and left edge."""
-    _columns(lines, width)
-    lines = sorted(lines, key=lambda ln: (ln["col"], ln["base"]))
-    height = lambda ln: ln["size"]  # noqa: E731
+def _flows(chain: list[dict]) -> bool:
+    """Running text, not the column of a table: several words to a line, and lines that are filled."""
+    if len(chain) < 2:
+        return False
+    right, left = max(ln["box"][2] for ln in chain), min(ln["box"][0] for ln in chain)
+    filled = sum(1 for ln in chain[:-1] if ln["box"][2] > right - 0.22 * (right - left))
+    if any(_CJK.search(ln["text"]) for ln in chain):
+        return filled >= 0.6 * (len(chain) - 1) and sum(len(ln["text"]) for ln in chain) >= 9 * len(chain)
+    return filled >= 0.6 * (len(chain) - 1) and sum(len(ln["words"]) for ln in chain) >= 3.4 * len(chain)
 
-    def beside(ln: dict) -> bool:
-        """Something else on the same row of the same column: a table, a label and its value."""
-        return any(o is not ln and o["col"] == ln["col"] and abs(o["base"] - ln["base"]) < 0.45 * ln["size"] for o in lines) or any(
-            abs(o["base"] - ln["base"]) < 0.45 * ln["size"] and abs(o["box"][0] - ln["box"][0]) < 0.45 * width for o in others)
 
-    for ln in lines:
-        ln["cell"] = beside(ln)
+def _paragraphs(lines: list[dict], others: list[dict]) -> list[list[dict]]:
+    """Lines of text that belong together, from their distance, size, left edge — and from whether
+    the next word would still have had room on the line before (then somebody ended it there)."""
     out: list[list[dict]] = []
-    for ln in lines:
-        prev = out[-1][-1] if out else None
-        joined = False
-        if prev is not None and prev["col"] == ln["col"] and not ln["cell"] and not prev["cell"]:
-            gap = ln["base"] - prev["base"]
-            steps = [b["base"] - a["base"] for a, b in zip(out[-1], out[-1][1:])]
-            usual = float(np.median(steps)) if steps else None
-            size = max(height(ln), height(prev))
-            alike = abs(ln["size"] - prev["size"]) < 0.6 and ln["bold"] == prev["bold"] and ln["color"] == prev["color"]
-            close = gap < 1.75 * size and (usual is None or gap < 1.22 * usual)
-            dx = ln["box"][0] - out[-1][0]["box"][0] if len(out[-1]) == 1 else ln["box"][0] - out[-1][1]["box"][0]
-            right = max(x["box"][2] for x in out[-1])
-            full = prev["box"][2] > right - 0.12 * width  # a short line ends a paragraph
-            marker = bool(_START.match(ln["text"]))
-            same_left = abs(dx) < 0.9 * size or (len(out[-1]) == 1 and -3.2 * size < dx < 3.2 * size)
-            centre = abs((ln["box"][0] + ln["box"][2]) - (prev["box"][0] + prev["box"][2])) < size
-            ended = prev["text"].rstrip().endswith((".", "。", ":", "：", "?", "!", "？", "！"))
-            indented = ln["box"][0] - prev["box"][0] > 0.9 * size and len(out[-1]) > 1 and ended
-            joined = alike and close and not marker and not indented and ((same_left and (full or not ended)) or (centre and not ended))
-        if joined:
-            out[-1].append(ln)
-        else:
-            out.append([ln])
+    everything = lines + others
+    for chain in _chains(lines):
+        steps = [b["base"] - a["base"] for a, b in zip(chain, chain[1:])]
+        # stretches of even distance
+        parts, cur = [], [chain[0]]
+        for i, (ln, step) in enumerate(zip(chain[1:], steps)):
+            near = [x for x in steps[max(0, i - 3): i + 4]]
+            usual = float(np.median(near)) if len(near) >= 3 else min(near)
+            if step > 1.2 * max(usual, 0.95 * ln["size"]) or abs(ln["size"] - cur[-1]["size"]) > 0.17 * max(ln["size"], cur[-1]["size"]):
+                parts.append(cur)
+                cur = [ln]
+            else:
+                cur.append(ln)
+        parts.append(cur)
+        for part in parts:
+            ids = {id(ln) for ln in part}
+            beside = any(
+                id(o) not in ids and abs(o["base"] - ln["base"]) < 0.45 * ln["size"]
+                and abs(o["box"][0] - ln["box"][0]) < 420 for ln in part for o in everything)
+            if beside and not _flows(part):
+                out.extend([ln] for ln in part)  # cells of a table, labels and their values
+                continue
+            # small differences of size within it are errors of measurement
+            size = float(np.median(np.repeat([ln["size"] for ln in part], [max(1, len(ln["text"])) for ln in part])))
+            if not any(ln["bold"] for ln in part):
+                for ln in part:
+                    ln["size"] = size
+            right = max(ln["box"][2] for ln in part)
+            para = [part[0]]
+            for ln in part[1:]:
+                prev = para[-1]
+                size = ln["size"]
+                first = ln["words"][0]["x"] if ln["words"] else [ln["box"][0], ln["box"][2]]
+                room = right - prev["box"][2] > (first[1] - first[0]) + 1.1 * size
+                if any(_CJK.search(x["text"]) for x in (prev, ln)):
+                    room = right - prev["box"][2] > 2.2 * size
+                centre = abs((ln["box"][0] + ln["box"][2]) - (prev["box"][0] + prev["box"][2])) < size \
+                    and abs(ln["box"][0] - prev["box"][0]) > size
+                ended = prev["text"].rstrip().endswith((".", "。", ":", "：", "?", "!", "？", "！", '"', "”"))
+                indent = ln["box"][0] - (para[-1]["box"][0] if len(para) > 1 else ln["box"][0])
+                colour = ln["color"] != prev["color"] and sum(
+                    abs((ln["color"] >> k & 255) - (prev["color"] >> k & 255)) for k in (0, 8, 16)) > 90
+                heading = ln["bold"] != prev["bold"] and (room or len(para) == 1 and prev["bold"] and len(prev["text"]) < 0.6 * len(ln["text"]))
+                if centre and len(part) <= 4 and not ended:
+                    new = colour or heading
+                else:
+                    new = room or colour or heading or bool(_START.match(ln["text"])) or (0.9 * size < indent < 4 * size and ended)
+                if new:
+                    out.append(para)
+                    para = [ln]
+                else:
+                    para.append(ln)
+            out.append(para)
     return out
 
 
@@ -727,7 +841,7 @@ def payload(d: dict) -> dict:
     part = lambda ln: ln["formula"] or any(  # noqa: E731 — a denominator that reads as a plain number
         inside(ln["box"], z) and ln["box"][2] - ln["box"][0] < 0.7 * (z[2] - z[0]) for z in zones)
     lone = [ln for ln in lines if part(ln)]
-    for para in _paragraphs([ln for ln in lines if not part(ln)], d["width"], lone):
+    for para in _paragraphs([ln for ln in lines if not part(ln)], lone):
         rows = [row(ln) for ln in para]
         raw_blocks.append({"type": 0, "bbox": _union([r["bbox"] for r in rows]), "lines": rows, "base": para[0]["base"]})
     for z in zones:
