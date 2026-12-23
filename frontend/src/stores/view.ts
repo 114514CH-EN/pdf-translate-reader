@@ -97,6 +97,8 @@ interface ViewState {
   toasts: ToastItem[];
   /** Bumped to request both panes scroll to currentPage. */
   pageNavSeq: number;
+  /** the page of the last jump (currentPage follows scrolling and may differ by then) */
+  navPage: number;
 
   setMode: (mode: ViewMode) => void;
   setPage: (page: number) => void;
@@ -148,6 +150,7 @@ export const useViewStore = create<ViewState>((set, get) => ({
   flashBlockId: null,
   flashSeq: 0,
   navFrac: 0,
+  navPage: 1,
   hoverBlockId: null,
   leftPanePct: 48,
   panes: readPanes(),
@@ -187,8 +190,6 @@ export const useViewStore = create<ViewState>((set, get) => ({
     } catch {
       /* private window: the choice lasts this session */
     }
-    // a pane that was hidden kept its old place: bring both back to the page being read
-    window.setTimeout(() => get().requestPageNav(get().currentPage, get().navFrac), 0);
   },
   toasts: [],
   pageNavSeq: 0,
@@ -220,7 +221,7 @@ export const useViewStore = create<ViewState>((set, get) => ({
   setLeftPanePct: (pct) => set({ leftPanePct: Math.min(Math.max(25, pct), 72) }),
   requestPageNav: (page, frac = 0) => {
     get().setPage(page);
-    set({ pageNavSeq: get().pageNavSeq + 1, navFrac: Math.min(Math.max(frac, 0), 1) });
+    set({ pageNavSeq: get().pageNavSeq + 1, navPage: get().currentPage, navFrac: Math.min(Math.max(frac, 0), 1) });
   },
   toast: (text, kind = 'info') => {
     const id = toastSeq++;

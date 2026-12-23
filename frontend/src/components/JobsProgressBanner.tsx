@@ -15,6 +15,7 @@ export function JobsProgressBanner({ docId }: { docId: string }) {
   const currentPage = useViewStore((s) => s.currentPage);
 
   if (!job) return null;
+  const broke = job.status === 'failed' || job.status === 'error';
   const active = job.status === 'running' || job.status === 'pending';
   const pct = job.total > 0 ? Math.round((job.done / job.total) * 100) : 0;
 
@@ -85,15 +86,20 @@ export function JobsProgressBanner({ docId }: { docId: string }) {
                 ? job.kind === 'polish'
                   ? `已完成 · 修改 ${job.result?.changed_ids?.length ?? 0} 处`
                   : '已完成'
-                : job.status === 'failed' || job.status === 'error'
+                : broke
                   ? `失败：${job.error ?? '未知错误'}`
                   : '已停止'}
-              {job.failed > 0 ? ` · 失败 ${job.failed}（已标红）` : ''}
-              {job.failed > 0 && job.error && job.status !== 'error' ? ` · ${job.error.slice(0, 80)}` : ''}
+              {job.failed > 0 && !broke ? ` · 失败 ${job.failed}（已标红）` : ''}
+              {job.failed > 0 && !broke && job.error ? <span title={job.error}>{` · ${job.error}`}</span> : null}
             </span>
+            {!!job.error && /设置/.test(job.error) && (
+              <button type="button" className="btn btn-sm" onClick={() => useViewStore.getState().openSettings('translate')}>
+                打开设置
+              </button>
+            )}
             {job.failed > 0 && (
               <button type="button" className="btn btn-sm" onClick={retryFailed}>
-                重试失败项
+                {broke ? '重试' : '重试失败项'}
               </button>
             )}
             <button

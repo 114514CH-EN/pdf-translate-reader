@@ -7,7 +7,7 @@ from collections import Counter
 
 from ..db import get_db
 from . import prompts
-from .llm_client import chat_completion
+from .llm_client import chat_completion, explain_error
 from .settings_store import bump_glossary_rev, load_settings
 from .translate_worker import _job_update, create_job
 
@@ -54,7 +54,7 @@ async def run_extract_terms(job_id: int, doc_id: int) -> None:
         content = await chat_completion(cfg, messages, temperature=0.1)
         terms = prompts.parse_terms_response(content)
     except Exception as e:
-        _job_update(job_id, status="error", error=str(e)[:500])
+        _job_update(job_id, status="error", error=explain_error(e)[:500])
         return
 
     with get_db() as db:

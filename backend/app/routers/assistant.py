@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from ..db import get_db
 from ..services import assistant
 from ..services.assistant import AssistantNotConfigured
+from ..services.llm_client import explain_error
 
 router = APIRouter(prefix="/api/documents/{doc_id}", tags=["assistant"])
 
@@ -33,7 +34,7 @@ async def get_summary(doc_id: int, refresh: bool = False):
     try:
         return await assistant.ensure_summary(doc_id)
     except Exception as e:
-        raise HTTPException(502, f"总结生成失败: {type(e).__name__}: {str(e)[:300]}") from e
+        raise HTTPException(502, f"总结生成失败：{explain_error(e)}") from e
 
 
 @router.get("/chat")
@@ -107,7 +108,7 @@ async def chat(doc_id: int, payload: dict):
             yield "event: done\ndata: {}\n\n"
         except Exception as e:
             yield "event: error\ndata: " + json.dumps(
-                {"error": f"阅读助手调用失败：{type(e).__name__}: {str(e)[:280]}"}, ensure_ascii=False
+                {"error": f"阅读助手调用失败：{explain_error(e)}"}, ensure_ascii=False
             ) + "\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream")
@@ -125,5 +126,5 @@ async def lookup(doc_id: int, payload: dict):
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     except Exception as e:
-        raise HTTPException(502, f"查询失败：{type(e).__name__}: {str(e)[:300]}") from e
+        raise HTTPException(502, f"查询失败：{explain_error(e)}") from e
     return {"result_md": result}

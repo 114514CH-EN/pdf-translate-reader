@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any, AsyncIterator
 
 import openai
@@ -73,6 +74,71 @@ def make_sync_client(cfg: dict) -> openai.OpenAI:
     return openai.OpenAI(api_key=key, base_url=base or None, timeout=120.0, max_retries=0)
 
 
+class ModelReplyError(RuntimeError):
+    """The service answered, but not with something usable; the message is for the reader."""
+
+
+NOT_A_MODEL = "这个地址返回的不是模型的回答。请检查设置里的 Base URL（通常以 /v1 结尾）"
+MAX_RETRY_AFTER = 90  # seconds: told to come back later than this, waiting would only look stuck
+
+
+def explain_error(e: BaseException) -> str:
+    """What went wrong with a model call and what to do about it, in the reader's words."""
+    if isinstance(e, ModelReplyError):
+        return str(e)
+    if isinstance(e, openai.APITimeoutError):
+        return "模型服务太久没有回应。可能是对方繁忙，稍后再试"
+    if isinstance(e, openai.APIConnectionError):
+        return "连不上模型服务。请检查网络、代理，以及设置里的 Base URL"
+    status = getattr(e, "status_code", None)
+    text = {
+        401: "API Key 无效或已过期，请在设置里检查",
+        402: "账户余额不足，请到模型服务商那里充值",
+        403: "这个 API Key 没有权限，或请求被服务商拒绝",
+        404: "找不到这个模型或地址，请检查设置里的模型名和 Base URL",
+        429: "请求太频繁，或额度已用完。稍后再试，或检查服务商的额度",
+    }.get(status or 0)
+    if text is None and status is not None and status >= 500:
+        text = "模型服务暂时出错，稍后再试"
+    if text is None and any("\u4e00" <= c <= "\u9fff" for c in str(e)):
+        return str(e)[:300]  # one of our own messages
+    if text is None:
+        return f"{type(e).__name__}: {str(e)[:300]}"
+    # the service's own words help when the guess above does not fit
+    body = getattr(e, "body", None)
+    said = body.get("message") if isinstance(body, dict) else None
+    detail = f"{status}" + (f"：{str(said).strip()[:160]}" if said else "")
+    return f"{text}（{detail}）"
+
+
+def is_hopeless(e: BaseException) -> bool:
+    """Every further call would fail the same way: wrong key, no balance, no such model."""
+    return getattr(e, "status_code", None) in (401, 402, 404)
+
+
+def _retry_after(e: openai.APIStatusError) -> float | None:
+    """The Retry-After header in seconds: a number, or a date."""
+    raw = e.response.headers.get("retry-after") if e.response is not None else None
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        return max(0.0, parsedate_to_datetime(raw).timestamp() - time.time())
+    except (TypeError, ValueError):
+        return None
+
+
+def _content(resp: Any) -> str:
+    """The text of a reply. A web page or an empty list of choices means a wrong address."""
+    choices = getattr(resp, "choices", None)
+    if not choices:
+        raise ModelReplyError(NOT_A_MODEL)
+    return choices[0].message.content or ""
+
+
 async def chat_completion(
     cfg: dict,
     messages: list[dict],
@@ -102,15 +168,15 @@ async def chat_completion(
         for attempt in range(max(1, attempts)):
             try:
                 resp = await client.chat.completions.create(**kwargs)
-                content = resp.choices[0].message.content or ""
+                content = _content(resp)
                 _record(cfg, messages, content, getattr(resp, "usage", None))
                 return content
             except openai.RateLimitError as e:
                 last_err = e
-                retry_after = None
-                if e.response is not None:
-                    retry_after = e.response.headers.get("retry-after")
-                delay = float(retry_after) if retry_after else 2**attempt
+                wait = _retry_after(e)
+                if wait is not None and wait > MAX_RETRY_AFTER:
+                    raise
+                delay = max(wait, 1.0) if wait is not None else 2**attempt  # a date just past: still a pause
             except (openai.APIStatusError, openai.APIConnectionError, openai.APITimeoutError) as e:
                 last_err = e
                 status = getattr(e, "status_code", None)
@@ -128,7 +194,7 @@ async def chat_completion(
 async def _sleep(seconds: float) -> None:
     import asyncio
 
-    await asyncio.sleep(min(seconds, 30))
+    await asyncio.sleep(min(seconds, MAX_RETRY_AFTER))
 
 
 async def chat_completion_stream(
@@ -159,6 +225,7 @@ async def chat_completion_stream(
         await client.close()
         raise
     parts: list[str] = []
+    thought = False
     usage = None
     try:
         async for chunk in stream:
@@ -169,10 +236,13 @@ async def chat_completion_stream(
                 continue
             reasoning = getattr(delta, "reasoning_content", None)
             if reasoning:  # thinking mode: shown separately, never mixed into the answer
+                thought = True
                 yield {"reasoning": reasoning}
             if delta.content:
                 parts.append(delta.content)
                 yield delta.content
+        if not parts:  # an answer that never came used to look like a finished, blank one
+            raise ModelReplyError("模型只给出了思考过程，没有写出回答，请重试" if thought else "模型返回了空内容，请重试或检查设置里的 Base URL")
     finally:  # also when the reader stops the stream early
         _record(cfg, messages, "".join(parts), usage)
         await client.close()
@@ -239,7 +309,7 @@ async def test_connection(cfg: dict) -> dict:
             max_tokens=1,
             **({"extra_body": extra} if extra else {}),
         )
-        _ = resp.choices[0].message.content
+        _content(resp)
         from .usage import record
 
         record({**cfg, "_purpose": "test"}, getattr(resp.usage, "prompt_tokens", 0) if resp.usage else 0,
@@ -257,7 +327,7 @@ async def test_connection(cfg: dict) -> dict:
         return {
             "ok": False,
             "latency_ms": int((time.monotonic() - t0) * 1000),
-            "error": f"{type(e).__name__}: {e}{hint}",
+            "error": f"{type(e).__name__}: {e}{hint}" if hint else explain_error(e),
             "models": models,  # still useful to pick the right model name
         }
     finally:

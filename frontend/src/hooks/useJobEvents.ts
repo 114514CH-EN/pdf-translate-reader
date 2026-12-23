@@ -8,7 +8,6 @@ interface JobEventsOptions {
   /** called when the job completes successfully */
   onDone?: (job: JobInfo) => void;
   /** called when the job fails */
-  onError?: (error: string) => void;
   /** called on every progress event (throttle on the caller side) */
   onProgress?: (job: Partial<JobInfo>) => void;
 }
@@ -41,7 +40,6 @@ export function useJobEvents(jobId: string | null, opts: JobEventsOptions = {}):
         if (!cancelled) {
           tStore.setJob(job);
           if (job.status === 'done' || job.status === 'done_with_errors') optsRef.current.onDone?.(job);
-          if (job.status === 'failed') optsRef.current.onError?.(job.error ?? '任务失败');
         }
       })
       .catch(() => {
@@ -77,9 +75,15 @@ export function useJobEvents(jobId: string | null, opts: JobEventsOptions = {}):
                 typeof data === 'object' && data !== null && 'error' in data
                   ? String((data as { error: unknown }).error)
                   : String(data);
-              useTranslationStore.getState().patchJob({ status: 'failed', error });
-              useViewStore.getState().toast(`任务出错：${error}`, 'error');
-              optsRef.current.onError?.(error);
+              // the banner says what happened (a toast on top of it only repeated it)
+              useTranslationStore.getState().patchJob({ status: 'error', error });
+              // the full job knows which blocks are left: 重试失败项 needs them
+              void api
+                .getJob(jobId)
+                .then((job) => {
+                  if (!cancelled && useTranslationStore.getState().job?.id === jobId) useTranslationStore.getState().setJob(job);
+                })
+                .catch(() => undefined);
             }
           },
         );

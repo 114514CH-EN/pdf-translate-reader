@@ -211,6 +211,21 @@ export const EN: Record<string, string> = {
   '估算按字数计算、输入按缓存未命中计价（实际命中缓存会更便宜），以服务商返回的用量为准，可在 设置 → 用量与费用 查看。':
     'The estimate goes by character count and prices input as not cached (cache hits make it cheaper). The provider’s own figures are what counts: see Settings → Usage & cost.',
   切换到中文界面: '切换到中文界面',
+  // when the model service fails (backend/app/services/llm_client.py explain_error)
+  已停止: 'Stopped', 已开始重新翻译全文: 'Retranslating the whole document',
+  '模型服务太久没有回应。可能是对方繁忙，稍后再试': 'The model service took too long to answer. It may be busy; try again later',
+  '连不上模型服务。请检查网络、代理，以及设置里的 Base URL': 'Cannot reach the model service. Check the network, the proxy, and the Base URL in the settings',
+  'API Key 无效或已过期，请在设置里检查': 'The API key is wrong or has expired; check it in the settings',
+  '账户余额不足，请到模型服务商那里充值': 'The account balance is used up; top it up with the model provider',
+  '这个 API Key 没有权限，或请求被服务商拒绝': 'This API key has no permission, or the provider refused the request',
+  '找不到这个模型或地址，请检查设置里的模型名和 Base URL': 'No such model or address; check the model name and the Base URL in the settings',
+  '请求太频繁，或额度已用完。稍后再试，或检查服务商的额度': 'Too many requests, or the quota is used up. Try again later, or check the quota with the provider',
+  '模型服务暂时出错，稍后再试': 'The model service has a problem; try again later',
+  '这个地址返回的不是模型的回答。请检查设置里的 Base URL（通常以 /v1 结尾）': 'This address does not answer like a model. Check the Base URL in the settings (it usually ends in /v1)',
+  '模型返回了空内容，请重试或换一个模型': 'The model returned nothing; try again or use another model',
+  '模型返回了空内容，请重试或检查设置里的 Base URL': 'The model returned nothing; try again or check the Base URL in the settings',
+  '模型只给出了思考过程，没有写出回答，请重试': 'The model only thought and wrote no answer; try again',
+  '模型没有按要求的格式返回译文，请重试或换一个模型': 'The model did not return the translation in the expected format; try again or use another model',
   // left in Chinese until v1.18.4
   '逐句对照：原文与译文按句排列；只看译文时变成单栏的连续阅读，适合论文': 'Sentence view: original and translation, sentence by sentence; with the translation alone it becomes one continuous column, good for papers',
   '全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「强制重新翻译全文」': 'The whole document is translated already (translated, unedited blocks are skipped). To translate it again, use “Retranslate the whole document”.',

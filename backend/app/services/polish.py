@@ -17,7 +17,7 @@ import re
 
 from ..db import get_db
 from . import prompts
-from .llm_client import chat_completion
+from .llm_client import chat_completion, explain_error
 from .settings_store import load_settings
 from .translate_worker import (
     PH_RE,
@@ -119,7 +119,7 @@ async def run_polish_job(job_id: int, doc_id: int) -> None:
             changed += _apply(lang, revs, {it["id"]: it["translation"] for it in batch})
         except Exception as e:  # keep going; report at the end
             failed += 1
-            last_err = f"{type(e).__name__}: {e}"[:300]
+            last_err = explain_error(e)[:300]
         done += 1
         _job_update(job_id, done=done, failed=failed)
         set_job_result(job_id, changed_ids=changed)
@@ -130,7 +130,7 @@ async def run_polish_job(job_id: int, doc_id: int) -> None:
             changed += _apply(lang, revs, {h["id"]: h["translation"] for h in headings})
         except Exception as e:
             failed += 1
-            last_err = f"{type(e).__name__}: {e}"[:300]
+            last_err = explain_error(e)[:300]
         done += 1
     set_job_result(job_id, changed_ids=changed, term_candidates=len(term_items), headings=len(headings))
     status = "done" if not failed else ("error" if failed == total else "done_with_errors")

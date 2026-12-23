@@ -139,7 +139,9 @@ export function Toolbar() {
       toast(
         page
           ? `已开始${force ? '重新' : ''}翻译第 ${currentPage} 页`
-          : `已开始${force ? '重新' : ''}翻译全文（已翻译且未改动的块会跳过）`,
+          : force
+            ? '已开始重新翻译全文'
+            : '已开始翻译全文（已翻译且未改动的块会跳过）',
       );
     }
   };

@@ -359,7 +359,9 @@ textarea {
 
 .jobs-counts {
   color: var(--text-dim);
-  flex: none;
+  flex: 0 1 auto; /* a long reason wraps instead of pushing the buttons out */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 

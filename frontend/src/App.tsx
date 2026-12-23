@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.20-1';
+const EXPECTED_BACKEND = '2026.12.23-1';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -18,10 +18,10 @@ import { Icon } from './components/Icon';
 import { ProgressStrip } from './components/ProgressStrip';
 import { SearchBar } from './components/SearchBar';
 import { SelectionToolbar } from './components/SelectionToolbar';
-import { useReadingPosition } from './hooks/useReadingPosition';
+import { KeepPlace } from './hooks/useKeepPlace';
 import { JobsProgressBanner } from './components/JobsProgressBanner';
 import { UploadDropZone } from './components/UploadDropZone';
-import { pageAtTop, scrollPageIntoView, useSyncScroll } from './hooks/useSyncScroll';
+import { useSyncScroll } from './hooks/useSyncScroll';
 import { useJobEvents } from './hooks/useJobEvents';
 import { useDocStore } from './stores/doc';
 import { useViewStore } from './stores/view';
@@ -291,58 +291,6 @@ export default function App() {
 
   // sync scroll between panes in both modes
   useSyncScroll(leftRef, rightRef, !!activeId, showSrcEdited);
-  // The left pane is swapped (original PDF ⇄ editable original) when edit mode starts or
-  // ends: the new one starts at its top, so bring it to where the right pane is.
-  const firstSwap = useRef(true);
-  useEffect(() => {
-    if (firstSwap.current) {
-      firstSwap.current = false;
-      return;
-    }
-    let tries = 0;
-    let timer = 0;
-    const align = () => {
-      const left = leftRef.current;
-      const right = rightRef.current;
-      const pos = right ? pageAtTop(right) : null;
-      const page = pos ? Number(pos.page) : useViewStore.getState().currentPage;
-      const target = left?.querySelector<HTMLElement>(`[data-page-no="${page}"]`);
-      if (left && target && target.getBoundingClientRect().height > 50) {
-        scrollPageIntoView(left, page, 'auto', pos?.frac ?? 0);
-        return;
-      }
-      if (++tries < 40) timer = window.setTimeout(align, 100); // the PDF is still being laid out
-    };
-    timer = window.setTimeout(align, 60);
-    return () => window.clearTimeout(timer);
-  }, [showSrcEdited]);
-  // A document just opened: the original pane is new and starts at its top, but the translation
-  // pane is the same element as before and kept the last document's scroll position, and the
-  // panes only sync when one of them scrolls. Once both have their pages, bring the right one
-  // to where the left one is (a restored reading position then moves both as usual).
-  const pageCount = useViewStore((s) => s.pageCount);
-  useEffect(() => {
-    if (!activeId || pageCount === 0) return;
-    let waits = 0;
-    let syncs = 0;
-    let timer = 0;
-    const align = () => {
-      const left = leftRef.current;
-      const right = rightRef.current;
-      const ready = (el: HTMLElement | null) =>
-        !!el?.querySelector<HTMLElement>('[data-page-no]') && el.scrollHeight > el.clientHeight;
-      if (ready(left) && ready(right)) {
-        left!.dispatchEvent(new Event('scroll')); // the sync listener does the rest
-        if (++syncs < 3) timer = window.setTimeout(align, 400); // and again once the layout settles
-        return;
-      }
-      if (++waits < 40) timer = window.setTimeout(align, 100);
-    };
-    timer = window.setTimeout(align, 80);
-    return () => window.clearTimeout(timer);
-  }, [activeId, pageCount]);
-  // 最近阅读位置
-  useReadingPosition(leftRef);
 
   // job SSE: on done, refresh current page blocks
   const lastProgressRefresh = useRef(0);
@@ -374,9 +322,6 @@ export default function App() {
         const { currentPage: p } = useViewStore.getState();
         for (const n of loaded.length ? loaded : [p]) void refreshPage(id, n);
       }
-    },
-    onError: (err) => {
-      useViewStore.getState().toast(`翻译任务失败：${err}`, 'error');
     },
   });
 
@@ -499,6 +444,7 @@ export default function App() {
           </section>
           </div>
 
+          <KeepPlace leftRef={leftRef} rightRef={rightRef} swap={`${showSrcEdited}:${editMode}`} />
           <Sidebar docId={activeId} />
           {homeOpen && (
             // over the open document, which stays as it is underneath (scroll position, edits)

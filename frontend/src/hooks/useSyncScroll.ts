@@ -94,7 +94,7 @@ export function pageAtFraction(container: HTMLElement, frac: number): string | n
 }
 
 /** The page element of a pane with this number. */
-function pageByNo(container: HTMLElement, no: string): HTMLElement | null {
+export function pageByNo(container: HTMLElement, no: string): HTMLElement | null {
   const pages = pageElements(container);
   const n = Number(no);
   // pages are numbered in order: look where it should be first

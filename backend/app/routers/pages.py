@@ -210,7 +210,7 @@ def _image_block(doc_id: int, page_no: int, block_id: int) -> list[float]:
 async def translate_image(doc_id: int, page_no: int, block_id: int):
     """Read the text in one picture, translate it and paint it back in place."""
     from ..services import ocr
-    from ..services.llm_client import has_credentials
+    from ..services.llm_client import explain_error, has_credentials
     from ..services.settings_store import load_settings
 
     doc_dir, pdf_path = _doc_paths(doc_id)
@@ -229,7 +229,7 @@ async def translate_image(doc_id: int, page_no: int, block_id: int):
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001 — the reader sees why (no network, wrong key, …)
-        raise HTTPException(502, f"翻译图片失败：{str(e)[:200] or e.__class__.__name__}") from e
+        raise HTTPException(502, f"翻译图片失败：{explain_error(e)}") from e
     return _image_tr(doc_id, doc_dir, page_no, bbox)
 
 

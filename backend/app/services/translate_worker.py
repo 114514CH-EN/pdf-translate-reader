@@ -10,7 +10,7 @@ from typing import Any
 
 from ..db import get_db
 from . import code_blocks, prompts
-from .llm_client import chat_completion
+from .llm_client import ModelReplyError, chat_completion, explain_error, is_hopeless
 from .sentence_split import join_units, sentence_units
 from .settings_store import load_settings
 
@@ -339,9 +339,9 @@ async def run_translate_job(job_id: int, doc_id: int, params: dict) -> None:
     # waves of up to 3 concurrent batches (SEM): fast, while later waves still see
     # the previous waves' translations as cohesion context
     waves = [batches[i:i + WAVE] for i in range(0, len(batches), WAVE)]
-    for wave in waves:
+    lost_waves = 0
+    for i, wave in enumerate(waves):
         if _job_status(job_id) == "cancelled":
-            _job_update(job_id, status="cancelled")
             return
         outcomes = await asyncio.gather(
             *[_translate_batch(doc_id, doc, b, target_lang, model, glossary_rev, cfg) for b in wave],
@@ -350,15 +350,28 @@ async def run_translate_job(job_id: int, doc_id: int, params: dict) -> None:
         for batch, results in zip(wave, outcomes):
             if isinstance(results, BaseException):
                 failed_ids.extend(b["id"] for b in batch)
-                last_error = f"{type(results).__name__}: {results}"[:500]
+                last_error = explain_error(results)[:500]
                 _job_update(job_id, failed=len(failed_ids), error=last_error)
                 set_job_result(job_id, failed_ids=failed_ids)
                 done_count += len(batch)
                 _job_update(job_id, done=done_count)
                 continue
             done_count = _store_batch(job_id, batch, results, failed_ids, done_count, target_lang, model, glossary_rev)
+        # Stop asking when it is no use: a wrong key fails every batch of a long document, and
+        # with the service down each wave takes its full round of retries. What is left counts
+        # as failed, so 重试失败项 picks up exactly there.
+        lost = [r for r in outcomes if isinstance(r, BaseException)]
+        lost_waves = lost_waves + 1 if len(lost) == len(outcomes) else 0
+        if any(is_hopeless(e) for e in lost) or lost_waves >= 2:
+            rest = [b["id"] for w in waves[i + 1:] for batch in w for b in batch]
+            failed_ids.extend(rest)
+            done_count += len(rest)
+            _job_update(job_id, done=done_count, failed=len(failed_ids))
+            break
 
     set_job_result(job_id, failed_ids=failed_ids)
+    if _job_status(job_id) == "cancelled":
+        return  # cancelled during the last wave: what arrived is kept, the job stays cancelled
     status = "done" if not failed_ids else "done_with_errors"
     if failed_ids and len(failed_ids) == len(todo) and todo:
         status = "error"  # nothing succeeded (bad key / network) — surface the error
@@ -410,6 +423,11 @@ async def _translate_batch(
         async with SEM:
             content = await chat_completion(cfg, messages, temperature=0.0)
         parsed = prompts.parse_translation_items(content, ids)
+        if not parsed:
+            raise ModelReplyError(
+                "模型返回了空内容，请重试或换一个模型" if not content.strip()
+                else "模型没有按要求的格式返回译文，请重试或换一个模型"
+            )
 
     # items the model (partly) left in English, or whose formula placeholders it lost,
     # moved into the wrong count or invented, get one more, explicit try
@@ -541,7 +559,7 @@ async def _run_guarded(job_id: int, doc_id: int, params: dict) -> None:
         await run_translate_job(job_id, doc_id, params)
     except Exception as e:  # noqa: BLE001 — recorded on the job instead of killing the thread silently
         try:
-            _job_update(job_id, status="error", error=f"{type(e).__name__}: {e}"[:500])
+            _job_update(job_id, status="error", error=explain_error(e)[:500])
         except Exception:
             pass
 

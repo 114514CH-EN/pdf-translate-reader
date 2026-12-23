@@ -832,17 +832,6 @@ export function PageAbsoluteView({
   };
   const onSave = useCallback((id: string, text: string) => void useEditStore.getState().setText(id, text, side), [side]);
 
-  // the left pane swaps in when edit mode starts: begin at the page being read, not at page 1
-  useEffect(() => {
-    if (side !== 'src') return;
-    const page = useViewStore.getState().currentPage;
-    const id = requestAnimationFrame(() => {
-      if (scrollRef.current) scrollPageIntoView(scrollRef.current, page, 'auto', 0);
-    });
-    return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [side]);
-
   // load pages lazily: current ± 2, clamped to the real page count
   useEffect(() => {
     const total = pageCount || 0;
