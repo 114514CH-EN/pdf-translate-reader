@@ -729,7 +729,7 @@ const AbsolutePage = memo(function AbsolutePage({
   if (!active) {
     // virtualised: an empty sheet keeps the scroll geometry, no images / blocks
     return (
-      <div className="abs-page" data-page-no={page.pageNo} style={{ width: page.width * zoom, height: page.height * zoom }}>
+      <div className="abs-page" data-page-no={page.pageNo} style={{ width: page.width * zoom, height: page.height * zoom, ['--ph' as string]: `${page.height * zoom}px` }}>
         <div className="abs-page-anchor" data-block-id={`__page_${page.pageNo}`} />
       </div>
     );
@@ -741,7 +741,7 @@ const AbsolutePage = memo(function AbsolutePage({
     <div
       className={`abs-page ${bg ? 'has-bg' : ''} ${editMode ? 'is-editing' : ''}`}
       data-page-no={page.pageNo}
-      style={{ width: page.width * zoom, height: page.height * zoom }}
+      style={{ width: page.width * zoom, height: page.height * zoom, ['--ph' as string]: `${page.height * zoom}px` }}
       onMouseDown={(e) => {
         // a click on the empty page lets go of the selected block
         const t = e.target as HTMLElement;

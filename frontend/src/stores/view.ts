@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { adapterOf } from '../lib/paneAdapter';
+import type { TurnStyle } from '../lib/turn';
 import type { SidebarTab, ToastItem, ViewMode } from '../types';
 
 export type SettingsTab = 'translate' | 'assistant' | 'usage' | 'ui' | 'data';
@@ -7,6 +9,53 @@ export type Panes = 'src' | 'both' | 'tgt';
 
 const PANES_KEY = 'pdftr.panes';
 const THUMBS_KEY = 'pdftr.thumbs';
+const PAGED_KEY = 'pdftr.paged';
+const TURN_KEY = 'pdftr.turn';
+const BOOK_KEY = 'pdftr.book';
+
+/** How the e-book view sets its text. */
+export interface BookType {
+  /** px */
+  size: number;
+  leading: 'tight' | 'normal' | 'loose';
+  face: 'sans' | 'serif';
+  /** columns on a wide window */
+  cols: 'auto' | 'one';
+}
+export const BOOK_DEFAULT: BookType = { size: 18, leading: 'normal', face: 'sans', cols: 'auto' };
+export const BOOK_SIZES = [14, 15, 16, 17, 18, 20, 22, 24, 27, 30] as const;
+const nextSize = (size: number, dir: 1 | -1) => {
+  const i = (BOOK_SIZES as readonly number[]).indexOf(size);
+  return BOOK_SIZES[Math.min(Math.max(i + dir, 0), BOOK_SIZES.length - 1)];
+};
+function readBook(): BookType {
+  try {
+    const v = JSON.parse(localStorage.getItem(BOOK_KEY) ?? '{}') as Partial<BookType> | null;
+    return {
+      size: (BOOK_SIZES as readonly number[]).includes(v?.size ?? 0) ? v!.size! : BOOK_DEFAULT.size,
+      leading: v?.leading === 'tight' || v?.leading === 'loose' ? v.leading : 'normal',
+      face: v?.face === 'serif' ? 'serif' : 'sans',
+      cols: v?.cols === 'one' ? 'one' : 'auto',
+    };
+  } catch {
+    return BOOK_DEFAULT;
+  }
+}
+function readTurn(): TurnStyle {
+  try {
+    const v = localStorage.getItem(TURN_KEY);
+    return v === 'paper' || v === 'none' ? v : 'slide';
+  } catch {
+    return 'slide';
+  }
+}
+function store(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* private window: for this session only */
+  }
+}
 function readFlag(key: string): boolean {
   try {
     return localStorage.getItem(key) === '1';
@@ -27,6 +76,8 @@ function readingSpot(): { page: number; frac: number } | null {
     '.pane:not([aria-hidden]) .pdf-pane, .pane:not([aria-hidden]) .translation-pane',
   );
   if (!pane) return null;
+  const own = adapterOf(pane);
+  if (own) return own.get();
   const top = pane.getBoundingClientRect().top + 1;
   for (const el of Array.from(pane.querySelectorAll<HTMLElement>('[data-page-no]'))) {
     if (el.parentElement?.closest('[data-page-no]')) continue;
@@ -79,6 +130,17 @@ interface ViewState {
   panes: Panes;
   setPanes: (p: Panes) => void;
   /** 缩略图: the column of page pictures left of the reading area */
+  /** 翻页: one page (or spread) at a time instead of scrolling; see pagedKind */
+  paged: boolean;
+  togglePaged: () => void;
+  turnStyle: TurnStyle;
+  setTurnStyle: (t: TurnStyle) => void;
+  /** paged, one pane, and there is room for two pages side by side */
+  spread: boolean;
+  /** pages on screen besides currentPage (the right page of a spread, short pages in the e-book) */
+  alsoShown: number[];
+  book: BookType;
+  setBook: (patch: Partial<BookType>) => void;
   thumbsOpen: boolean;
   toggleThumbs: () => void;
   /**
@@ -102,6 +164,8 @@ interface ViewState {
 
   setMode: (mode: ViewMode) => void;
   setPage: (page: number) => void;
+  /** scrolling reached this page (the second page of a spread in view stays the current one) */
+  followPage: (page: number) => void;
   setPageCount: (n: number) => void;
   setZoom: (z: number, fit?: boolean) => void;
   zoomIn: () => void;
@@ -155,6 +219,25 @@ export const useViewStore = create<ViewState>((set, get) => ({
   leftPanePct: 48,
   panes: readPanes(),
   thumbsOpen: readFlag(THUMBS_KEY),
+  paged: readFlag(PAGED_KEY),
+  togglePaged: () => {
+    const paged = !get().paged;
+    set({ paged });
+    writeFlag(PAGED_KEY, paged);
+  },
+  turnStyle: readTurn(),
+  setTurnStyle: (turnStyle) => {
+    set({ turnStyle });
+    store(TURN_KEY, turnStyle);
+  },
+  spread: false,
+  alsoShown: [],
+  book: readBook(),
+  setBook: (patch) => {
+    const book = { ...get().book, ...patch };
+    set({ book });
+    store(BOOK_KEY, JSON.stringify(book));
+  },
   toggleThumbs: () => {
     const thumbsOpen = !get().thumbsOpen;
     set({ thumbsOpen });
@@ -200,11 +283,16 @@ export const useViewStore = create<ViewState>((set, get) => ({
     const clamped = pageCount > 0 ? Math.min(Math.max(1, page), pageCount) : Math.max(1, page);
     if (clamped !== get().currentPage) set({ currentPage: clamped });
   },
+  followPage: (page) => {
+    const { spread, currentPage } = get();
+    if (spread && (page + 1) >> 1 === (currentPage + 1) >> 1) return;
+    if (page > 0) get().setPage(page);
+  },
   setPageCount: (pageCount) => set({ pageCount }),
   setZoom: (zoom, fit = false) => set({ zoom: Math.min(Math.max(0.25, zoom), 4), zoomFit: fit }),
   // round to clean 10% steps so the label reads 80% → 90% → 100%
-  zoomIn: () => set({ zoom: Math.min(stepZoom(get().zoom, +1), 4), zoomFit: false }),
-  zoomOut: () => set({ zoom: Math.max(stepZoom(get().zoom, -1), 0.25), zoomFit: false }),
+  zoomIn: () => (pagedKind(get()) === 'book' ? get().setBook({ size: nextSize(get().book.size, 1) }) : set({ zoom: Math.min(stepZoom(get().zoom, +1), 4), zoomFit: false })),
+  zoomOut: () => (pagedKind(get()) === 'book' ? get().setBook({ size: nextSize(get().book.size, -1) }) : set({ zoom: Math.max(stepZoom(get().zoom, -1), 0.25), zoomFit: false })),
   setEditMode: (on) => set({ editMode: on }),
   setSidebarOpen: (on) => set({ sidebarOpen: on }),
   setSidebarTab: (tab) => set({ sidebarTab: tab, sidebarOpen: true }),
@@ -230,3 +318,13 @@ export const useViewStore = create<ViewState>((set, get) => ({
   },
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));
+
+/**
+ * What is paged right now: the pages themselves (整页预览), the e-book (逐句对照 with the
+ * translation alone), or nothing — the sentence table and editing stay scrolled.
+ */
+export function pagedKind(s: Pick<ViewState, 'paged' | 'editMode' | 'mode' | 'panes'>): 'page' | 'book' | null {
+  if (!s.paged || s.editMode) return null;
+  if (s.mode === 'page') return 'page';
+  return s.panes === 'tgt' ? 'book' : null;
+}

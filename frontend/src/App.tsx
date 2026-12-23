@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.23-2';
+const EXPECTED_BACKEND = '2026.12.23-3';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -18,13 +18,16 @@ import { Icon } from './components/Icon';
 import { ProgressStrip } from './components/ProgressStrip';
 import { SearchBar } from './components/SearchBar';
 import { SelectionToolbar } from './components/SelectionToolbar';
+import { BookPane } from './components/BookPane';
+import { PagedReader } from './components/PagedReader';
 import { KeepPlace } from './hooks/useKeepPlace';
+import { turnPage } from './lib/turn';
 import { JobsProgressBanner } from './components/JobsProgressBanner';
 import { UploadDropZone } from './components/UploadDropZone';
 import { useSyncScroll } from './hooks/useSyncScroll';
 import { useJobEvents } from './hooks/useJobEvents';
 import { useDocStore } from './stores/doc';
-import { useViewStore } from './stores/view';
+import { pagedKind, useViewStore } from './stores/view';
 import { useTranslationStore } from './stores/translation';
 import { useSettingsStore } from './stores/settings';
 import { TOOLBAR_EVENT, actionFor, comboFromEvent, resolveShortcuts } from './lib/shortcuts';
@@ -77,6 +80,8 @@ export default function App() {
   const mode = useViewStore((s) => s.mode);
   const leftPanePct = useViewStore((s) => s.leftPanePct);
   const panes = useViewStore((s) => s.panes);
+  const paged = useViewStore(pagedKind);
+  const spread = useViewStore((s) => s.spread);
   const thumbsOpen = useViewStore((s) => s.thumbsOpen);
   // 返回 belongs to the document it was made in
   useEffect(() => useViewStore.getState().dropJumpHistory(), [activeId]);
@@ -244,13 +249,16 @@ export default function App() {
       const view = useViewStore.getState();
       switch (action) {
         case 'prevPage':
-          requestPageNav(view.currentPage - 1);
+          if (!turnPage(-1)) requestPageNav(view.currentPage - 1);
           break;
         case 'nextPage':
-          requestPageNav(view.currentPage + 1);
+          if (!turnPage(1)) requestPageNav(view.currentPage + 1);
           break;
         case 'toggleMode':
           view.setMode(view.mode === 'page' ? 'flow' : 'page');
+          break;
+        case 'togglePaged':
+          view.togglePaged();
           break;
         case 'toggleThumbs':
           view.toggleThumbs();
@@ -389,11 +397,11 @@ export default function App() {
                 <Icon name="thumbs" size={14} />
               </button>
             ))}
-          <div className={`split panes-${panes}`}>
+          <div className={`split panes-${panes}${paged ? ` is-paged is-paged-${paged}` : ''}${spread ? ' is-spread' : ''}`}>
           <JumpBack />
           <section
             className="pane pane-left"
-            style={panes === 'both' ? { width: `${leftPanePct}%` } : undefined}
+            style={panes === 'both' ? { width: paged === 'page' ? '50%' : `${leftPanePct}%` } : undefined}
             aria-hidden={panes === 'tgt' || undefined}
           >
             {activeId && showSrcEdited ? (
@@ -426,6 +434,8 @@ export default function App() {
             {activeId ? (
               mode === 'page' ? (
                 <PageAbsoluteView scrollRef={rightRef} docId={activeId} />
+              ) : paged === 'book' ? (
+                <BookPane scrollRef={rightRef} docId={activeId} />
               ) : (
                 <FlowTranslationPane scrollRef={rightRef} docId={activeId} />
               )
@@ -444,7 +454,8 @@ export default function App() {
           </section>
           </div>
 
-          <KeepPlace leftRef={leftRef} rightRef={rightRef} swap={`${showSrcEdited}:${editMode}`} />
+          <KeepPlace leftRef={leftRef} rightRef={rightRef} swap={`${showSrcEdited}:${editMode}:${paged ?? ''}`} />
+          <PagedReader leftRef={leftRef} rightRef={rightRef} />
           <Sidebar docId={activeId} />
           {homeOpen && (
             // over the open document, which stays as it is underneath (scroll position, edits)
@@ -469,11 +480,13 @@ export default function App() {
               ? '把 PDF 拖进窗口就能添加'
               : editMode
                 ? '编辑模式：点击原文或译文即可修改，Ctrl+Z 撤销'
-                : '←/→ 翻页，拖拽分隔线调整布局'}
+                : paged
+                  ? '滚轮、←/→、空格翻页，也可以点页面两边'
+                  : '←/→ 翻页，拖拽分隔线调整布局'}
           </span>
           {activeId && !homeOpen && (
             <span>
-              {mode === 'page' ? '整页预览' : panes === 'tgt' ? '连续阅读' : '逐句对照'}，第 {currentPage} 页
+              {mode === 'page' ? '整页预览' : paged === 'book' ? '电子书' : panes === 'tgt' ? '连续阅读' : '逐句对照'}，第 {currentPage} 页
             </span>
           )}
         </footer>

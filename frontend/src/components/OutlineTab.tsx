@@ -54,7 +54,7 @@ export function OutlineTab({ docId }: { docId: string | null }) {
     const measure = () => {
       raf = 0;
       const pane = document.querySelector('.pane-right:not([aria-hidden]) .translation-pane');
-      if (!pane) return setByDom(null);
+      if (!pane || pane.classList.contains('book-view')) return setByDom(null);
       const line = pane.getBoundingClientRect().top + pane.clientHeight / 3;
       let found: number | null = null;
       let seen = false;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { adapterOf } from '../lib/paneAdapter';
 import { useViewStore } from '../stores/view';
 
 /** Scroll a page element ([data-page-no]) into view inside a scroll container. */
@@ -188,7 +189,7 @@ export function useSyncScroll(
       const right = rightRef.current;
       if (!left || !right) return;
       const src = e.target === left ? left : e.target === right ? right : null;
-      if (!src || raf) return;
+      if (!src || raf || adapterOf(src)) return;
       const dst = src === left ? right : left;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -198,7 +199,7 @@ export function useSyncScroll(
         sync(src, dst);
         if (mid) {
           const n = Number(mid);
-          if (n > 0 && n !== useViewStore.getState().currentPage) useViewStore.getState().setPage(n);
+          if (n > 0) useViewStore.getState().followPage(n);
         }
       });
     };

@@ -36,7 +36,7 @@ export function setLang(lang: Lang): void {
 }
 
 const CJK = /[\u4e00-\u9fff]/;
-const VIEW: Record<string, string> = { 整页预览: 'Page view', 逐句对照: 'Sentence view' };
+const VIEW: Record<string, string> = { 整页预览: 'Page view', 逐句对照: 'Sentence view', 电子书: 'E-book', 连续阅读: 'Article view' };
 const SIDE: Record<string, string> = { 原文: 'Original', 译文: 'Translation' };
 
 const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
@@ -47,6 +47,9 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页$/, (m) => `Stopped at page ${m[1]}`],
+  [/^本节 (\d+ \/ \d+)$/, (m) => `Screen ${m[1]} of this section`],
+  [/^无法生成文档总结：(.+)$/, (m) => `Could not summarise the document. ${en(m[1]) ?? m[1]}`],
+  [/^已回到上次阅读的第 (\d+) 页$/, (m) => `Back where you stopped: page ${m[1]}`],
   [/^返回第 (\d+) 页$/, (m) => `Back to page ${m[1]}`],
   [/^第 (\d+) 页 · ([^·]+?)(?: · (.+))?$/, (m) => `Page ${m[1]}: ${(EN[m[2]] ?? m[2]).toLowerCase()}${m[3] ? `; ${m[3].split('、').map((x) => EN[x] ?? x).join(', ')}` : ''}`],
   [/^第 (\d+) 页$/, (m) => `Page ${m[1]}`],
@@ -68,7 +71,7 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(已采用|已改为待定|已拒绝|已设为全局|已改为仅本文档|已删除) (\d+) 个术语$/, (m) => `${({ 已采用: 'Approved', 已改为待定: 'Set to pending', 已拒绝: 'Rejected', 已设为全局: 'Made global', 已改为仅本文档: 'Limited to this document', 已删除: 'Deleted' } as Record<string, string>)[m[1]]} ${m[2]} terms`],
   [/^批量操作失败：(.*)$/, (m) => `Could not change the terms: ${m[1]}`],
   [/^(\d+) \/ (\d+) 个术语，已采用 (\d+)$/, (m) => `${m[1]} of ${m[2]} terms, ${m[3]} approved`],
-  [/^(整页预览|逐句对照)，第 (\d+) 页$/, (m) => `${VIEW[m[1]]}, page ${m[2]}`],
+  [/^(整页预览|逐句对照|电子书|连续阅读)，第 (\d+) 页$/, (m) => `${VIEW[m[1]]}, page ${m[2]}`],
   [/^(原文|译文)第 (\d+) 页$/, (m) => `${SIDE[m[1]]}, page ${m[2]}`],
   [/^(原文|译文)这一侧，用 LaTeX 书写$/, (m) => `${SIDE[m[1]]} side, written in LaTeX`],
   [/^已添加第 (\d+) 页$/, (m) => `Page ${m[1]} added`],
@@ -100,6 +103,9 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^第 (\d+) 页往前一位$/, (m) => `Page ${m[1]} one place earlier`],
   [/^第 (\d+) 页往后一位$/, (m) => `Page ${m[1]} one place later`],
   [/^线条颜色：(.+)$/, (m) => `Line colour: ${EN[m[1]] ?? m[1]}`],
+  [/^适合整页（(.+?)）（开启后随窗口大小自动调整）$/, (m) => `Fit page (${m[1]}); follows the window size`],
+  [/^(\d+) 号$/, (m) => `${m[1]} px`],
+  [/^翻页（(.+?)）：一次一页.*$/, (m) => `Pages (${m[1]}): one page at a time instead of scrolling. In Page view the original pages; in Sentence view with the translation alone, an e-book`],
   [/^适合宽度（(.+?)）（开启后随窗口和面板宽度自动调整）$/, (m) => `Fit width (${m[1]}); follows the window and panel width`],
   [/^打开 (.+)$/, (m) => `Open ${m[1]}`],
   [/^关闭 (.+)$/, (m) => `Close ${m[1]}`],
@@ -142,15 +148,20 @@ export function startEnglish(): void {
   const zhOf = new WeakMap<Text, string>(); // what React last wrote into a text node
   let applying = false;
 
-  const kept = (el: Element | null) => !el || !!el.closest(KEEP);
+  // (the e-book's foot is ours, though it sits in the text)
+  const kept = (el: Element | null) => !el || (!!el.closest(KEEP) && !el.closest('.book-foot'));
 
   const textOf = (el: Element) => {
     // an element made only of text pieces ("第 ", "3", " 页") is one sentence
     // (also between elements: a checkbox, then "关联第 ", "1", " 页")
     const runs: Text[][] = [[]];
     for (const k of Array.from(el.childNodes)) {
-      if (k.nodeType === Node.TEXT_NODE) runs[runs.length - 1].push(k as Text);
-      else runs.push([]);
+      if (k.nodeType === Node.TEXT_NODE) {
+        const t = k as Text;
+        // kept before it is written over: when React changes only the "3", the rest is needed again
+        if (!zhOf.has(t)) zhOf.set(t, t.data);
+        runs[runs.length - 1].push(t);
+      } else runs.push([]);
     }
     for (const run of runs) {
       if (run.length > 1) {

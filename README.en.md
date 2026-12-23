@@ -51,6 +51,8 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - **Outline** (side panel): the paper's details and abstract, its sections (with the one you are reading marked), its figures and tables, and its reference list
 - **Paper walkthrough**: the reading assistant explains the whole paper — in one sentence, the problem, the method, experiments and results, contributions, limitations, which sections to read first — with page references; "讲解" next to a section in the outline goes through that section in full
 - **Original only / both / translation only** (toolbar, shortcut V). Sentence view + translation only is **continuous reading**: a two-column paper becomes one column of translated text in reading order, figures, formulas and tables in place, running heads and footers left out, paragraphs cut by a column break joined again
+- **Pages** (toolbar, shortcut B): one whole page at a time; turn with the wheel, arrow keys, Space, a click beside the page or a swipe. With both panes, original and translation lie side by side like an open book; with one pane and enough room, two pages show together. The turn can be light, paper-like or not animated
+- **E-book**: Sentence view + translation only + Pages. The translation is laid out for your window, with adjustable type size, spacing, typeface and one or two columns, and it keeps your place to the sentence
 - Two-column pages are read (and translated) column by column
 
 ![Continuous reading, a figure at the pointer and the outline panel](docs/img/paper.png)

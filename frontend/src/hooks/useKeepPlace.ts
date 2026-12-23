@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { api } from '../api/client';
+import { adapterOf } from '../lib/paneAdapter';
 import { useDocStore } from '../stores/doc';
-import { useViewStore, type Panes } from '../stores/view';
+import { pagedKind, useViewStore, type Panes } from '../stores/view';
 import { pageAtTop, pageByNo } from './useSyncScroll';
 
 /** A place in a document: a page and how far down it the top edge of the pane is (0..1). */
@@ -33,6 +34,8 @@ const mainSide = (panes: Panes): Side => (panes === 'tgt' ? 'right' : 'left');
 
 function spotOf(el: HTMLElement | null): Spot | null {
   if (!el || el.clientHeight === 0) return null;
+  const own = adapterOf(el);
+  if (own) return own.get();
   const pos = pageAtTop(el);
   return pos && Number(pos.page) > 0 ? { page: Number(pos.page), frac: pos.frac } : null;
 }
@@ -123,6 +126,7 @@ export function useKeepPlace(
     for (const side of ['left', 'right'] as Side[]) {
       if (!shown(now, side)) continue;
       const pane = el(side);
+      if (adapterOf(pane)) continue; // asked below
       const page = pane && pageByNo(pane, String(r.target.page));
       if (!pane || !page || pane.clientHeight === 0 || page.getBoundingClientRect().height < 20) return false;
     }
@@ -133,12 +137,24 @@ export function useKeepPlace(
         r.lead = r.follow;
       }
     }
-    const pane = el(r.lead)!;
+    const pane = el(r.lead);
+    if (!pane) return false;
+    const own = adapterOf(pane);
+    if (own) {
+      if (!own.set(r.target)) return false;
+      r.calm += 1;
+      return true;
+    }
     const page = pageByNo(pane, String(r.target.page))!;
     const box = page.getBoundingClientRect();
     const top = box.top - pane.getBoundingClientRect().top + pane.scrollTop;
     // the very top of a page keeps a little margin above it
-    const want = r.target.frac > 0 ? top + r.target.frac * box.height - 1 : top - 8;
+    let want = r.target.frac > 0 ? top + r.target.frac * box.height - 1 : top - 8;
+    if (pagedKind(useViewStore.getState()) === 'page') {
+      // one page to a screen: centred when it fits, else somewhere between its two ends
+      const room = pane.clientHeight - box.height;
+      want = room >= 20 ? top - room / 2 : Math.min(Math.max(want, top - 10), top + box.height + 10 - pane.clientHeight);
+    }
     const max = pane.scrollHeight - pane.clientHeight;
     const next = Math.min(Math.max(want, 0), Math.max(max, 0));
     if (Math.abs(pane.scrollTop - next) > 1.5) {

@@ -280,7 +280,6 @@ export function PdfPane({
 }) {
   const zoom = useViewStore((s) => s.zoom);
   const currentPage = useViewStore((s) => s.currentPage);
-  const setPage = useViewStore((s) => s.setPage);
   const setPageCount = useViewStore((s) => s.setPageCount);
   const pageNavSeq = useViewStore((s) => s.pageNavSeq);
   const hoverId = useViewStore((s) => s.hoverBlockId);
@@ -408,7 +407,7 @@ export function PdfPane({
         // the page at the middle of the pane (a binary search: measuring every page of a
         // long document on every frame was a good part of what made it stutter)
         const best = Number(pageAtFraction(el, 0.5) ?? 0);
-        if (best > 0 && best !== useViewStore.getState().currentPage) setPage(best);
+        if (best > 0) useViewStore.getState().followPage(best);
       });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -419,7 +418,7 @@ export function PdfPane({
     // `loading` matters: while it is true the pane renders a placeholder without the
     // scroll ref, so binding on pdfDoc alone attached to nothing and the current page
     // never followed scrolling (later pages then never rendered / loaded).
-  }, [pdfDoc, loading, scrollRef, setPage]);
+  }, [pdfDoc, loading, scrollRef]);
 
   // ---- scroll to page on nav request ----
   useEffect(() => {

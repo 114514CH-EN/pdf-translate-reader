@@ -990,11 +990,20 @@ export function PetAssistant() {
       const now = Date.now();
       const doc = useDocStore.getState().documents.find((d) => String(d.id) === String(docId));
       const title = (doc?.title ?? '').replace(/\.pdf$/i, '');
-      const read = readPage(albumRef.current, String(docId), currentPage, useViewStore.getState().pageCount, title, now);
-      const r = recordPage(statsRef.current, docId, currentPage, now);
+      // 翻页: a spread, or short pages in the e-book, show more than one page at a time
+      const { pageCount, alsoShown } = useViewStore.getState();
+      let read = readPage(albumRef.current, String(docId), currentPage, pageCount, title, now);
+      let r = recordPage(statsRef.current, docId, currentPage, now);
+      for (const p of alsoShown) {
+        const more = readPage(read.album, String(docId), p, pageCount, title, now);
+        read = { album: more.album, finished: read.finished || more.finished };
+        const next = recordPage(r.stats, docId, p, now);
+        r = { stats: next.stats, goal: r.goal ?? next.goal, milestone: r.milestone ?? next.milestone, streakDay: r.streakDay ?? next.streakDay };
+      }
+      const pagesRead = r.stats.pages.length - (r.stats.day === statsRef.current.day ? statsRef.current.pages.length : 0);
       if (r.stats !== statsRef.current) {
         putStats(r.stats);
-        earn({ treats: r.goal ? 4 : 1 });
+        earn({ treats: Math.max(pagesRead, 1) + (r.goal ? 3 : 0) });
       }
       let next = logDay(read.album, statsRef.current, title);
       const ids = earned(next, {

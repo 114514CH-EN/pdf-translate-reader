@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api } from '../api/client';
 import { MathText, OrigFigure, type PageImage } from './MathText';
 import { scrollPageIntoView } from '../hooks/useSyncScroll';
-import { useTranslationStore } from '../stores/translation';
+import { useTranslationStore, type PageData } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { Block, PageFigure, SentencePair } from '../types';
 
@@ -402,6 +402,58 @@ function isFigure(x: Block | PageFigure): x is PageFigure {
   return (x as PageFigure).url !== undefined && (x as Block).id === undefined;
 }
 
+/** One page of the original as a stretch of the article: its text and figures in reading order. */
+export function ArticlePage({
+  n,
+  page,
+  before,
+  onHover,
+}: {
+  n: number;
+  page: PageData | undefined;
+  before: PageData | undefined;
+  onHover: (id: string | null) => void;
+}) {
+  const img = { url: page?.original, width: page?.width ?? 595, height: page?.height ?? 842 };
+  const shown = (page?.blocks ?? []).filter(
+    (b) => b.type !== 'image' && !inMargin(b, img.height) && !(page?.figures?.length && insideFigure(b, page.figures)),
+  );
+  // the last paragraph of the previous page, for a paragraph carried over the page break
+  const prevBlocks = before?.blocks?.filter((b) => b.type !== 'image' && !inMargin(b, before.height)) ?? [];
+  let prev: Block | undefined = prevBlocks[prevBlocks.length - 1];
+  return (
+    <>
+      <div className="art-page-mark" data-block-id={`__page_${n}`}>
+        {n}
+      </div>
+      {!page?.loaded && <div className="flow-empty">加载中…</div>}
+      {interleave(shown, page?.figures ?? []).map((item, i) => {
+        if (isFigure(item)) {
+          prev = undefined;
+          return (
+            <figure key={`fig-${i}`} className="art-figure">
+              <img
+                src={item.url}
+                alt={`第 ${n} 页插图`}
+                loading="lazy"
+                draggable={false}
+                // its height is known before it loads: the text below does not jump
+                style={{
+                  width: Math.min((item.bbox[2] - item.bbox[0]) * 1.3, 640),
+                  aspectRatio: `${Math.max(item.bbox[2] - item.bbox[0], 1)} / ${Math.max(item.bbox[3] - item.bbox[1], 1)}`,
+                }}
+              />
+            </figure>
+          );
+        }
+        const cont = carriesOn(prev, item);
+        prev = item;
+        return <ArticleBlock key={item.id} block={item} page={img} cont={cont} onHover={onHover} />;
+      })}
+    </>
+  );
+}
+
 /**
  * 逐句对照: true sentence pairs when the block has an alignment (model-aligned
  * or heuristic), else block pairs. Formulas are crops of the original page.
@@ -496,36 +548,9 @@ export function FlowTranslationPane({
             );
           }
           if (article) {
-            const img = { url: page?.original, width: page?.width ?? 595, height: page?.height ?? 842 };
-            const shown = blocks.filter(
-              (b) =>
-                b.type !== 'image' &&
-                !inMargin(b, img.height) &&
-                !(page?.figures?.length && insideFigure(b, page.figures)),
-            );
-            // the last paragraph of the previous page, for a paragraph carried over the page break
-            const prevBlocks = pages[n - 1]?.blocks?.filter((b) => b.type !== 'image' && !inMargin(b, pages[n - 1]!.height)) ?? [];
-            let prev: Block | undefined = prevBlocks[prevBlocks.length - 1];
             return (
               <section key={n} className="flow-page art-page" data-page-no={n} data-measured={page?.loaded ? '1' : '0'} ref={measure}>
-                <div className="art-page-mark" data-block-id={`__page_${n}`}>
-                  {n}
-                </div>
-                {!page?.loaded && <div className="flow-empty">加载中…</div>}
-                {interleave(shown, page?.figures ?? []).map((item, i) => {
-                  if (isFigure(item)) {
-                    prev = undefined;
-                    return (
-                      <figure key={`fig-${i}`} className="art-figure">
-                        <img src={item.url} alt={`第 ${n} 页插图`} loading="lazy" draggable={false}
-                          style={{ width: Math.min((item.bbox[2] - item.bbox[0]) * 1.3, 640) }} />
-                      </figure>
-                    );
-                  }
-                  const cont = carriesOn(prev, item);
-                  prev = item;
-                  return <ArticleBlock key={item.id} block={item} page={img} cont={cont} onHover={setHover} />;
-                })}
+                <ArticlePage n={n} page={page} before={pages[n - 1]} onHover={setHover} />
               </section>
             );
           }

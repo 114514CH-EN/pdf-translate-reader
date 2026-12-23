@@ -660,18 +660,6 @@ textarea {
 .segmented-panes .pane-short {
   display: none;
 }
-@media (max-width: 1000px) {
-  .segmented-panes .pane-full {
-    display: none;
-  }
-  .segmented-panes .pane-short {
-    display: inline;
-  }
-  .toolbar .segmented-panes .seg-btn {
-    padding: 0 5px;
-  }
-}
-
 .seg-btn:hover:not(.active) {
   color: var(--text);
 }
@@ -4005,30 +3993,37 @@ body.resizing .split-divider::after {
   display: none;
 }
 
-/* narrow window: labels give way to icons so the bar stays on one row */
-@media (max-width: 1000px) {
-  .toolbar {
-    gap: 6px;
-    padding-left: 8px;
-    padding-right: 8px;
-  }
-  .toolbar .btn-label,
-  .toolbar .icon-btn.with-label span {
-    display: none;
-  }
-  .toolbar .seg-btn {
-    padding-left: 9px;
-    padding-right: 9px;
-  }
-  .toolbar .export-menu > .btn .caret {
-    margin-left: -2px;
-  }
+/* no room for every label: they give way to icons so the bar stays on one row (useOneRow in
+   Toolbar.tsx adds the steps one by one) */
+.toolbar.fit-1 {
+  gap: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
 }
-@media (max-width: 960px) {
-  .toolbar .tb-center > .cluster:first-child .icon-btn:first-child,
-  .toolbar .tb-center > .cluster:first-child .icon-btn:last-child {
-    display: none; /* first / last page: the page box does the same */
-  }
+.toolbar.fit-1 .toolbar-group .btn-label,
+.toolbar.fit-1 .icon-btn.with-label span {
+  display: none;
+}
+.toolbar.fit-1 .export-menu > .btn .caret {
+  margin-left: -2px;
+}
+.toolbar.fit-2 .btn-label,
+.toolbar.fit-2 .segmented-panes .pane-full {
+  display: none;
+}
+.toolbar.fit-2 .segmented-panes .pane-short {
+  display: inline;
+}
+.toolbar.fit-2 .seg-btn {
+  padding-left: 9px;
+  padding-right: 9px;
+}
+.toolbar.fit-2 .segmented-panes .seg-btn {
+  padding: 0 5px;
+}
+.toolbar.fit-3 .tb-center > .cluster:first-child .icon-btn:first-child,
+.toolbar.fit-3 .tb-center > .cluster:first-child .icon-btn:last-child {
+  display: none; /* first / last page: the page box does the same */
 }
 
 /* ---- side panel in a narrow window: floats over the page instead of squeezing it ---- */
@@ -6213,3 +6208,179 @@ h4.art-h {
 .jump-back button:hover {
   background: var(--panel-2);
 }
+
+/* ---- 翻页 (B): a page, a spread or a screen of the e-book at a time ---- */
+.split.is-paged-page .pane .pdf-pane,
+.split.is-paged-page .pane .abs-view {
+  container-type: size; /* pages are centred against the height of the pane */
+  overflow: hidden;
+  padding: 0;
+}
+.split.is-paged-page .pdf-column,
+.split.is-paged-page .pane .abs-view {
+  display: grid;
+  gap: 0;
+  grid-template-columns: minmax(100%, max-content);
+  align-content: start;
+}
+.split.is-paged-page .pdf-page-slot {
+  display: grid;
+  place-content: center;
+  box-sizing: border-box;
+  min-height: 100cqh;
+  padding: 10px 0;
+}
+.split.is-paged-page .pane .abs-page {
+  margin: max(10px, calc((100cqh - var(--ph, 0px)) / 2)) auto;
+}
+/* the open book: original and translation meet in the middle, and so do the pages of a spread */
+.split.is-paged-page.panes-both .pane-left .pdf-page-slot,
+.split.is-paged-page.is-spread .pdf-page-slot:nth-child(odd) {
+  justify-content: end;
+  padding-right: 2px;
+}
+.split.is-paged-page.is-spread .pdf-page-slot:nth-child(even) {
+  justify-content: start;
+  padding-left: 2px;
+}
+.split.is-paged-page.panes-both .pane-left .abs-page,
+.split.is-paged-page.is-spread .pane .abs-page:nth-child(odd) {
+  margin-right: 2px;
+}
+.split.is-paged-page.panes-both .pane-right .abs-page,
+.split.is-paged-page.is-spread .pane .abs-page:nth-child(even) {
+  margin-left: 2px;
+}
+.split.is-paged-page.is-spread .pdf-column,
+.split.is-paged-page.is-spread .pane .abs-view {
+  grid-template-columns: 1fr 1fr;
+}
+
+.turn-edge {
+  position: absolute;
+  top: 50%;
+  z-index: 6;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 92px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.turn-edge.is-prev { left: 24px; }
+.turn-edge.is-next { right: 6px; }
+.turn-edge:hover,
+.turn-edge:focus-visible {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--accent);
+  outline: none;
+}
+.turn-edge:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+
+/* a turn, drawn over the pages with copies of them (lib/turn.ts) */
+.turn-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 2600px;
+}
+.turn-leaf,
+.turn-leaf.abs-view {
+  position: absolute;
+  overflow: hidden;
+  padding: 0;
+  will-change: transform, opacity;
+}
+.turn-leaf > .pdf-page,
+.turn-leaf.abs-view > .abs-page { margin: 0; }
+.turn-sheet.book-paper { position: absolute; top: 0; margin: 0; }
+.turn-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.36), rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.36));
+}
+
+/* the e-book */
+.translation-pane.book-view {
+  display: grid;
+  place-items: start center;
+  overflow: hidden;
+  padding: 12px 0;
+}
+.book-paper {
+  position: relative;
+  box-sizing: border-box;
+  padding: 44px var(--side) 0;
+  border: var(--bw) solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.book-paper.is-serif { font-family: 'Source Han Serif SC', 'Noto Serif CJK SC', 'Noto Serif SC', 'Songti SC', STSong, SimSun, serif; }
+.book-paper.is-double::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(50% - 26px);
+  background: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.05) 48%, rgb(0 0 0 / 0.09) 50%, rgb(0 0 0 / 0.05) 52%, transparent);
+  pointer-events: none;
+}
+.book-head,
+.book-foot {
+  position: absolute;
+  left: var(--side);
+  right: var(--side);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.book-head { top: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-foot { bottom: 10px; display: flex; justify-content: space-between; }
+.book-window { position: relative; overflow: hidden; overflow: clip; }
+.book-flow { column-fill: auto; will-change: transform; }
+.book-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-faint); font-size: 14px; }
+.book-flow .art-page { display: block; }
+.book-flow .art-page-mark { margin: 0.9em 0 0.6em; break-inside: avoid; break-after: avoid; }
+.book-flow .art-page:first-child .art-page-mark { margin-top: 0; }
+.book-flow .art-h { margin: 1.1em 0 0.5em; break-after: avoid; break-inside: avoid; }
+.book-flow .art-p { orphans: 2; widows: 2; }
+.book-flow .art-formula,
+.book-flow.is-measured { columns: auto !important; width: var(--col-w) !important; height: auto !important; }
+.book-flow .art-figure { break-inside: avoid; overflow: visible; }
+.book-flow .art-table { display: block; overflow: visible; }
+.book-flow .art-table > * { margin-inline: auto; }
+.book-flow .art-table tr { break-inside: avoid; }
+.book-flow .art-table thead { break-after: avoid; }
+.book-flow .art-code { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 翻页和排版 */
+.look-menu { position: relative; }
+.look-menu .look-caret { width: 22px; }
+.look-panel { width: max-content; min-width: 316px; padding: 10px 12px; gap: 8px; right: auto; left: 50%; translate: -50% 0; cursor: default; }
+.look-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--text-dim); white-space: nowrap; }
+.look-row .segmented { flex: none; }
+/* three choices: three places for the sliding thumb (see .segmented-panes) */
+.toolbar .look-row .segmented:has(.seg-btn:nth-child(3)) { grid-template-columns: 1fr 1fr 1fr; }
+.toolbar .look-row .segmented:has(.seg-btn:nth-child(3))::before { width: calc((100% - 8px) / 3); }
+.toolbar .look-row .segmented:has(.seg-btn:nth-child(3).active)::before { translate: calc(200% + 4px) 0; }
+.look-title { margin-top: 4px; padding-top: 9px; border-top: 1px solid var(--border-soft); font-size: 12px; font-weight: 600; color: var(--text); }
+.look-hint { width: 0; min-width: 100%; margin: 2px 0 0; font-size: 12px; line-height: 1.55; color: var(--text-faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-edge { transition: none; }
+}
+
+/* fingers turn pages, or move an enlarged one (PagedReader.tsx) */
+.split.is-paged .pdf-pane,
+.split.is-paged .translation-pane,
+.split.is-paged .pdf-pane *,
+.split.is-paged .translation-pane * { touch-action: none; }
