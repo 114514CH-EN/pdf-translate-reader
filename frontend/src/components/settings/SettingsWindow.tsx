@@ -42,7 +42,8 @@ const PAGES: PageInfo[] = [
 
 /** What can be looked for: page, row, its name there, and other words one might use for it. */
 export const FINDABLE: [SettingsTab, string, string, string?][] = [
-  ['look', 'theme', '主题', '皮肤 颜色 暗色 深色 夜间 电子墨水 护眼 背景 theme dark'],
+  ['look', 'theme', '主题', '皮肤 颜色 暗色 深色 夜间 电子墨水 护眼 背景 水墨 蓝图 书房 像素 手帐 theme dark'],
+  ['look', 'follow', '跟随系统', '主题 自动 亮色 暗色'],
   ['look', 'paper', '文档的纸面', '页面颜色 夜间 反色 灰度 原色 黑白 白纸'],
   ['look', 'lang', '界面语言', '英文 中文 English language'],
   ['reading', 'start', '打开软件时', '启动 首页 上次'],

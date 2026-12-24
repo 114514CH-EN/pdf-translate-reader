@@ -40,7 +40,16 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
     check('…and is on the server', await until(async () => (await settings()).ui.theme === 'mint'));
     check('the window says so', await until(async () => /已保存/.test(await p.locator('.set-state').innerText())));
     check('page colours only where there are any', /没有可调的/.test(await p.locator('[data-row=paper]').innerText()));
-    await p.getByRole('radio', { name: '电子墨水 / 纸张' }).click();
+    for (const [name, id, dark] of [['水墨宣纸', 'ink', 0], ['手帐拼贴', 'journal', 0], ['工程蓝图', 'blueprint', 1], ['烛光书房', 'study', 1], ['像素小镇', 'pixel', 1]]) {
+      await p.getByRole('radio', { name, exact: true }).click();
+      const got = await until(() => p.evaluate(([i, d]) => document.documentElement.dataset.theme === i && document.documentElement.dataset.scheme === (d ? 'dark' : 'light'), [id, dark]));
+      check(`${name}: shows, and is ${dark ? 'dark' : 'light'}`, got && (await p.locator('[data-row=paper]').getByRole('radio').count() > 0) === !!dark);
+    }
+    await p.locator('#set-follow').click();
+    check('跟随系统 is a switch of its own', await until(async () => (await settings()).ui.theme === 'system') && (await p.locator('.theme-card[aria-checked=true]').count()) === 0);
+    await p.locator('#set-follow').click();
+    check('…and leaves the theme one sees', await until(async () => (await settings()).ui.theme === 'light'));
+    await p.getByRole('radio', { name: '电子墨水' }).click();
     await p.locator('.set-head').getByRole('button', { name: '关闭' }).click(); // at once, before the moment is over
     check('closing right after a change loses nothing', await until(async () => (await settings()).ui.theme === 'eink'));
     await gear(p); await page(p, '阅读助手');

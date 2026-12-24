@@ -387,59 +387,13 @@ textarea {
 }
 
 /* theme picker */
-.theme-menu {
-  min-width: 310px;
-  padding: 6px;
-}
 
-.theme-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  border: none;
-  background: transparent;
-  padding: 7px 8px;
-  border-radius: calc(var(--radius-lg) - 4px);
-  text-align: left;
-  color: var(--text);
-}
 
-.theme-item:hover {
-  background: var(--btn-hover-bg);
-}
 
-.theme-item.current {
-  background: var(--accent-soft);
-}
 
-.theme-swatch {
-  display: inline-flex;
-  flex: none;
-  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
 
-.theme-swatch i {
-  width: 11px;
-  height: 22px;
-}
 
-.theme-name {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-}
 
-.theme-name small {
-  color: var(--text-faint);
-  font-weight: 400;
-  font-size: 11px;
-  margin-top: 1px;
-}
 
 .toolbar-spacer {
   flex: 1;
@@ -4130,8 +4084,7 @@ body.resizing .split-divider::after {
     border: 1px solid rgb(var(--shadow-rgb) / 0.14);
     background-clip: padding-box;
   }
-  .menu-item,
-  .theme-item {
+  .menu-item {
     border-radius: calc(var(--radius-lg) - 4px);
   }
 }
@@ -4849,13 +4802,11 @@ body.resizing .split-divider::after {
   .modal {
     border-radius: 14px;
   }
-  .menu-item:hover,
-  .theme-item:hover {
+  .menu-item:hover {
     background: var(--accent);
     color: #fff;
   }
-  .menu-item:hover .menu-kbd,
-  .theme-item:hover small {
+  .menu-item:hover .menu-kbd {
     color: rgb(255 255 255 / 0.8);
   }
 
@@ -6177,7 +6128,29 @@ h4.art-h {
   bottom: calc(100% + 6px);
 }
 .menu.theme-menu {
-  width: 292px;
+  width: 452px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 70px);
+  padding: 12px;
+  overflow-y: auto;
+}
+.theme-group {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px 10px;
+}
+.theme-group + .theme-group {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: var(--bw) solid var(--border-soft);
+}
+.theme-menu .menu-sep {
+  margin: 12px 0 6px;
+}
+.theme-system {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 a.btn {
   text-decoration: none;
@@ -6236,8 +6209,7 @@ a.btn {
   flex: none;
   padding: 6px 10px;
 }
-.menu-item:focus-visible,
-.theme-item:focus-visible {
+.menu-item:focus-visible {
   outline: none;
   background: var(--accent-soft);
   color: var(--accent);

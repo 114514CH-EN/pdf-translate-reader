@@ -110,7 +110,7 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
 
   { // ---- every theme has a place of its own (with invented cards: nothing is written) ----
     const seen = new Set();
-    for (const theme of ['light', 'dark', 'oled', 'eink', 'mint', 'swiss', 'glass', 'brutal', 'organic']) {
+    for (const theme of ['light', 'dark', 'oled', 'eink', 'mint', 'swiss', 'glass', 'brutal', 'organic', 'ink', 'journal', 'blueprint', 'study', 'pixel']) {
       const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } }); const p = await ctx.newPage();
       p.on('pageerror', (e) => errs.push(`${theme}: ${e.message}`)); p.on('console', (m) => { if (/render failed/.test(m.text())) errs.push(`${theme}: ${m.text().slice(0, 200)}`); });
       const cards = Array.from({ length: 6 }, (_, i) => ({ id: 90_000 + i, kind: 'term', front: `word ${i}`, back: '词', context: `a word ${i} in a line`, doc_id: null, page_no: null, doc_title: 'Notes', state: 'on', next: { 1: 1, 2: 2, 3: 12 } }));

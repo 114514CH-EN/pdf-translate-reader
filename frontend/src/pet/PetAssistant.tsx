@@ -1858,6 +1858,12 @@ export function PetAssistant() {
     let tries = 0;
     // the list of all cards: nothing to stand on, but not in front of the things on the sill either
     const stepAside = () => {
+      // (still falling off the cards: where it comes down is not known yet)
+      if (rootRef.current?.classList.contains('is-flying') && tries < 40) {
+        tries += 1;
+        watchTimer.current = window.setTimeout(stepAside, 200);
+        return;
+      }
       const from = posRef.current.x;
       const to = floorX(from);
       if (perch.current || dragRef.current || Math.abs(to - from) < 24) return;

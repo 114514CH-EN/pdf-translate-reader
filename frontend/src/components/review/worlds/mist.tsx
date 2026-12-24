@@ -1,5 +1,5 @@
 /**
- * 液态玻璃（晨雾）: a lake behind glass. At the beginning of a round there is only mist; with every
+ * 液态玻璃: a lake behind glass. At the beginning of a round there is only mist; with every
  * card that is done it lifts a little and a drop gathers on the pane, and at the end the mountains
  * stand clear. The week is a row of glass tubes, a card is a drop in one of them; there is a
  * marble in the jar for every day in a row.

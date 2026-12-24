@@ -1,0 +1,136 @@
+/* ---------- 工程蓝图 ----------
+   A drawing, not a dark mode: white lines on Prussian blue, squared paper under the pages, frames
+   drawn twice, dimensions with arrowheads, a scale along the toolbar, and a yellow pencil for
+   whatever can be acted on. 夜间 turns the pages into prints as well. */
+:root[data-theme='blueprint'] {
+  --bg: #0d2d52;
+  --panel: #11355f;
+  --panel-2: #174170;
+  --border: #5b8ab8;
+  --border-soft: #2a5685;
+  --text: #edf5fd;
+  --text-dim: #bcd5ec;
+  --text-faint: #93b6d8;
+  --accent: #ffd05c;
+  --accent-hover: #ffdf90;
+  --accent-ink: #14283f;
+  --accent-soft: rgb(255 208 92 / 0.14);
+  --danger: #ffa08f;
+  --ok: #93e6b9;
+  --pane-bg: #0a2543;
+  --shadow-rgb: 3 14 30;
+  --page-shadow: 0 0 0 1px #7fb0dc, 0 0 0 5px #0a2543, 0 0 0 6px #3f6f9f;
+  --shadow: none;
+  --shadow-md: 0 0 0 1px var(--border-soft);
+  --shadow-lg: 0 0 0 1px var(--border), 0 0 0 4px var(--panel), 0 0 0 5px var(--border-soft), 0 20px 50px rgb(3 14 30 / 0.6);
+  --radius: 0;
+  --radius-lg: 0;
+  --radius-btn: 0;
+  --radius-sm: 0;
+  --btn-bg: transparent;
+  --btn-border: #5b8ab8;
+  --btn-hover-bg: rgb(237 245 253 / 0.1);
+  --btn-hover-border: #edf5fd;
+  --btn-shadow: none;
+  --btn-press: none;
+  --focus: #ffd05c;
+  /* the face of technical drawings (DIN 1451) comes with Windows as Bahnschrift */
+  --font-ui: Bahnschrift, 'DIN Alternate', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-num: 'JetBrains Mono', Consolas, monospace;
+  /* squared paper: 24 to a square, every fifth line heavier */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cpath d='M24.500 0V120M48.500 0V120M72.500 0V120M96.500 0V120M0 24.500H120M0 48.500H120M0 72.500H120M0 96.500H120' stroke='%2393b6d8' stroke-opacity='.1'/%3E%3Cpath d='M.5 0V120M0 .5H120' stroke='%2393b6d8' stroke-opacity='.24'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='blueprint'] :is(.pdf-pane, .translation-pane, .abs-view, .home) {
+  background-image: var(--grain);
+}
+/* 夜间: the page itself as a print. The tint is laid on before everything is inverted, which is
+   why it is written as the opposite of the blue that comes out. */
+:root[data-theme='blueprint'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img) {
+  filter: invert(1) hue-rotate(180deg);
+  box-shadow: 0 0 0 1px #2d5f90;
+}
+:root[data-theme='blueprint'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #a8d0fc;
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme='blueprint'] .topbar {
+  background: var(--bg);
+  border-bottom-color: var(--border);
+}
+/* an empty field is the bare sheet */
+/* (without weight: a field that has a ground of its own keeps it) */
+:where(:root[data-theme='blueprint'] :is(input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea)) {
+  background: #0b2749;
+}
+/* a scale: a mark every 8, a longer one every 40 */
+:root[data-theme='blueprint'] .toolbar {
+  padding-bottom: 13px;
+  border-bottom-color: var(--border);
+  background:
+    repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 40px) 0 100% / 100% 7px no-repeat,
+    repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 8px) 0 100% / 100% 4px no-repeat,
+    var(--panel);
+}
+:root[data-theme='blueprint'] .segmented {
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+:root[data-theme='blueprint'] .seg-btn + .seg-btn {
+  border-left: 1px solid var(--border-soft);
+}
+:root[data-theme='blueprint'] .seg-btn.active,
+:root[data-theme='blueprint'] .btn.active:not(.home-tab),
+:root[data-theme='blueprint'] .icon-btn.active {
+  /* hatched, as a part that is cut through */
+  background: repeating-linear-gradient(135deg, rgb(237 245 253 / 0.2) 0 1px, transparent 1px 5px), rgb(237 245 253 / 0.1);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+/* the open document is measured: |<- ->| */
+:root[data-theme='blueprint'] .doc-tab.active {
+  border-color: var(--border);
+}
+:root[data-theme='blueprint'] .doc-tab.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 5px 3px;
+  height: 7px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 50% / 1px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 50% / 1px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 50% 50% / 100% 1px no-repeat,
+    conic-gradient(from 60deg at 0 50%, var(--accent) 60deg, transparent 0) 2px 50% / 6px 7px no-repeat,
+    conic-gradient(from 240deg at 100% 50%, var(--accent) 60deg, transparent 0) calc(100% - 2px) 50% / 6px 7px no-repeat;
+  pointer-events: none;
+}
+:root[data-theme='blueprint'] .doc-tab {
+  padding-bottom: 5px;
+}
+:root[data-theme='blueprint'] :is(.rv-go, .rv-grades button, .rv-say) {
+  border-radius: 0;
+}
+:root[data-theme='blueprint'] :is(.menu, .modal) {
+  border: 0;
+}
+:root[data-theme='blueprint'] .set-row {
+  border-top-style: dashed;
+}
+:root[data-theme='blueprint'] .home-thumb {
+  border-color: var(--border);
+}
+:root[data-theme='blueprint'] .toast {
+  background: #edf5fd;
+  color: #11355f;
+}
+/* (小页's window and its buttons are round everywhere else) */
+:root[data-theme='blueprint'] :is(.pet-menu, .pet-bubble, .pet-tip, .pet-tile, .pet-menu-chip, .pet-chip, .pet-chip-btn, .pet-msg-q, .pet-seg, .pet-seg button, .pet-bubble textarea) {
+  border-radius: 0;
+}

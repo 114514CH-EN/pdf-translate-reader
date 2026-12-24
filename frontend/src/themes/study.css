@@ -1,0 +1,148 @@
+/* ---------- 烛光书房 ----------
+   The warm dark one: walnut, leather and brass, and light that comes from one candle. Pages take
+   on the colour of that light instead of standing in the room as white rectangles. */
+:root[data-theme='study'] {
+  --bg: #1b130d;
+  --panel: #261b13;
+  --panel-2: #32251a;
+  --border: #594430;
+  --border-soft: #3d2e21;
+  --text: #f1e5cf;
+  --text-dim: #cfba9b;
+  --text-faint: #a58f70;
+  --accent: #dfae58;
+  --accent-hover: #edc67f;
+  --accent-ink: #241708;
+  --accent-soft: rgb(223 174 88 / 0.15);
+  --danger: #ef9072;
+  --ok: #aec57f;
+  --pane-bg: #150e09;
+  --shadow-rgb: 6 3 0;
+  --page-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 10px 34px rgb(0 0 0 / 0.55), 0 0 90px rgb(223 154 68 / 0.07);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 0 0 1px rgb(223 174 88 / 0.1), 0 3px 8px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 0 0 1px rgb(223 174 88 / 0.26), 0 18px 46px rgb(0 0 0 / 0.65);
+  --radius: 4px;
+  --radius-lg: 6px;
+  --radius-btn: 4px;
+  --radius-sm: 3px;
+  --btn-bg: linear-gradient(#3b2b1e, #2c2016);
+  --btn-border: #5f4933;
+  --btn-hover-bg: linear-gradient(#4a3726, #38291c);
+  --btn-hover-border: #8d6d48;
+  --btn-shadow: inset 0 1px 0 rgb(255 226 176 / 0.09), 0 1px 2px rgb(0 0 0 / 0.4);
+  --focus: #dfae58;
+  --font-book: 'Newsreader', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', SimSun, serif;
+  --font-read: var(--font-book);
+  /* the grain of the wood */
+  --wood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='120'%3E%3Cfilter id='w' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .19' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .96 0 0 0 0 .7 0 0 0 0 .4 0 0 0 1.900 -.86'/%3E%3C/filter%3E%3Crect width='420' height='120' filter='url(%23w)' opacity='.17'/%3E%3C/svg%3E");
+  --grain: none;
+}
+
+:root[data-theme='study']:not([data-page-tone='paper']):not([data-page-tone='night']) :is(.pdf-page, .abs-view .abs-page, .thumb-img) {
+  filter: brightness(0.92);
+}
+:root[data-theme='study']:not([data-page-tone='paper']):not([data-page-tone='night']) :is(.pdf-page, .abs-view .abs-page, .thumb-img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(#f8e3bd, #efd6ab);
+  mix-blend-mode: multiply;
+}
+/* 夜间: ink-brown sheets. Everything here is turned round afterwards, so colours are written light. */
+:root[data-theme='study'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img) {
+  filter: invert(0.94) hue-rotate(180deg) sepia(0.24) brightness(0.97);
+  box-shadow: 0 0 0 1px #c9ab7e;
+}
+:root[data-theme='study'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #ecdac2;
+  mix-blend-mode: multiply;
+}
+/* (the pictures at home are always dimmed, whatever is chosen for the pages) */
+:root[data-theme='study'] :is(.home-thumb, .home-now-sheet) {
+  isolation: isolate;
+  background: linear-gradient(#f0dab2, #e6cc9e);
+}
+:root[data-theme='study'] :is(.home-thumb, .home-now-sheet) img {
+  filter: none;
+  mix-blend-mode: multiply;
+}
+/* (without weight: a field that has a ground of its own keeps it) */
+:where(:root[data-theme='study'] :is(input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea)) {
+  background: #160f0a;
+}
+/* the light falls from above and does not reach the corners */
+:root[data-theme='study'] :is(.pdf-pane, .translation-pane, .abs-view, .home) {
+  background-image: radial-gradient(90% 70% at 50% 0, rgb(226 150 66 / 0.17), transparent 75%);
+  background-attachment: local, fixed;
+}
+:root[data-theme='study'] .topbar {
+  border-bottom-color: #0d0805;
+  background: var(--wood), linear-gradient(#3a2819, #2a1c11);
+}
+:root[data-theme='study'] .toolbar {
+  border-bottom: 0;
+  /* gilt: a thick line and a thin one */
+  background:
+    linear-gradient(90deg, #7a5a2e, #d9aa58 30%, #f0cd8c 50%, #d9aa58 70%, #7a5a2e) 0 100% / 100% 2px no-repeat,
+    linear-gradient(90deg, #7a5a2e, #b98d48 50%, #7a5a2e) 0 calc(100% - 4px) / 100% 1px no-repeat,
+    var(--panel);
+  padding-bottom: 11px;
+}
+:root[data-theme='study'] .statusbar {
+  background: var(--wood), #21160e;
+}
+:root[data-theme='study'] .segmented {
+  background: #1a120c;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+}
+:root[data-theme='study'] .seg-btn.active {
+  background: linear-gradient(#5b4227, #45311c);
+  color: #ffe9bf;
+  box-shadow: inset 0 1px 0 rgb(255 226 176 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5);
+}
+/* brass */
+:root[data-theme='study'] :is(.btn-primary, .rv-go) {
+  border-color: #8a6632;
+  background: linear-gradient(#f1cf8d, #d9a751 55%, #c08f3e);
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgb(255 246 220 / 0.7), 0 1px 3px rgb(0 0 0 / 0.5);
+}
+:root[data-theme='study'] :is(.btn-primary, .rv-go):hover:not(:disabled) {
+  background: linear-gradient(#f8dda6, #e4b665 55%, #cb9b49);
+}
+/* the ribbon that marks the page */
+:root[data-theme='study'] .doc-tab.active {
+  border-color: #6b4f30;
+  background: linear-gradient(#c5433a, #a02f2a) 10px 0 / 6px 11px no-repeat, var(--panel);
+  color: #ffe9bf;
+  padding-left: 24px;
+}
+:root[data-theme='study'] :is(.menu, .modal) {
+  background: var(--panel);
+}
+:root[data-theme='study'] :is(.home-now-title, .flow-view, .note-content, .hl-quote, .md, .set-head h3, .set-sec > h3, .set-nav h2, .modal h2, .modal-head, .rv-word, .rv-answer, .rv-end h2, .rv-head h1) {
+  font-family: var(--font-book);
+}
+:root[data-theme='study'] :is(.set-head h3, .set-nav h2) {
+  font-size: 18px;
+}
+:root[data-theme='study'] .set-sec > h3 {
+  color: var(--accent);
+  font-size: 15px;
+}
+:root[data-theme='study'] :is(.flow-sent-tgt, .flow-tgt, .note-content, .md) {
+  font-size: 1.08em;
+  line-height: 1.78;
+}
+:root[data-theme='study'] .toast {
+  background: #f1e5cf;
+  color: #2a1c11;
+}

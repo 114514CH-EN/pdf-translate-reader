@@ -1,0 +1,151 @@
+/* ---------- 像素小镇 ----------
+   Dusk in a small game: everything is made of squares three wide. A frame is four bars that leave
+   its corners out, a button goes down one square when it is pressed, tones meet in a chequer. */
+:root[data-theme='pixel'] {
+  --bg: #231d40;
+  --panel: #2d2651;
+  --panel-2: #393063;
+  --border: #6f61b3;
+  --border-soft: #453b77;
+  --text: #f6f1ff;
+  --text-dim: #cfc5f2;
+  --text-faint: #a99ddb;
+  --accent: #ffb84d;
+  --accent-hover: #ffca78;
+  --accent-ink: #2b1b0e;
+  --accent-soft: rgb(255 184 77 / 0.16);
+  --danger: #ff8a9d;
+  --ok: #7ae3aa;
+  --pane-bg: #1a1533;
+  --shadow-rgb: 8 4 24;
+  --px: 3px;
+  /* a frame of squares without its corners */
+  --frame: 0 calc(-1 * var(--px)) 0 0 var(--line), 0 var(--px) 0 0 var(--line), calc(-1 * var(--px)) 0 0 0 var(--line), var(--px) 0 0 0 var(--line);
+  --page-shadow: 0 -3px 0 0 #0f0b22, 0 3px 0 0 #0f0b22, -3px 0 0 0 #0f0b22, 3px 0 0 0 #0f0b22, 9px 9px 0 0 rgb(8 4 24 / 0.5);
+  --shadow: none;
+  --shadow-md: 0 var(--px) 0 0 #110c26;
+  --shadow-lg: 0 -3px 0 0 #8a7bd1, 0 3px 0 0 #8a7bd1, -3px 0 0 0 #8a7bd1, 3px 0 0 0 #8a7bd1, 0 12px 0 0 rgb(8 4 24 / 0.55);
+  --radius: 0;
+  --radius-lg: 0;
+  --radius-btn: 0;
+  --radius-sm: 0;
+  --btn-bg: #453a78;
+  --btn-border: transparent;
+  --btn-hover-bg: #544792;
+  --btn-hover-border: transparent;
+  --btn-shadow: inset 0 -3px 0 0 #2f2758, inset 0 2px 0 0 rgb(255 255 255 / 0.12);
+  --btn-active-shadow: inset 0 2px 0 0 #2f2758;
+  --btn-press: translateY(2px);
+  --focus: #ffb84d;
+  --ease: 0s;
+  /* a face made of squares needs room: under 18px its figures cannot be told apart, so only the
+     few large titles are set in it */
+  --font-px: 'Pixelify Sans', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-num: 'JetBrains Mono', Consolas, monospace;
+  /* stars, one square each */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' shape-rendering='crispEdges'%3E%3Cpath d='M24 36h3v3h-3zM132 15h3v3h-3zM201 81h3v3h-3zM69 126h3v3h-3zM168 177h3v3h-3zM39 210h3v3h-3z' fill='%23cfc5f2' fill-opacity='.22'/%3E%3Cpath d='M105 69h3v3h-3zM222 201h3v3h-3z' fill='%23ffb84d' fill-opacity='.3'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='pixel'] :is(.pdf-pane, .translation-pane, .abs-view, .home) {
+  background-image: var(--grain);
+}
+/* 夜间: sheets in the colour of the sky (written light: the filter turns them round) */
+:root[data-theme='pixel'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img) {
+  filter: invert(0.97) hue-rotate(180deg);
+  box-shadow: 0 -3px 0 0 #a797dc, 0 3px 0 0 #a797dc, -3px 0 0 0 #a797dc, 3px 0 0 0 #a797dc;
+}
+:root[data-theme='pixel'][data-page-tone='night'] :is(.pdf-page, .abs-view .abs-page, .thumb-img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: #d9d0f6;
+  mix-blend-mode: multiply;
+}
+:root[data-theme='pixel'] .topbar {
+  border-bottom: 0;
+}
+/* two tones that meet: a chequer, two rows deep */
+:root[data-theme='pixel'] .toolbar {
+  border-bottom: 0;
+  padding-bottom: 13px;
+  background:
+    repeating-conic-gradient(var(--pane-bg) 0 25%, transparent 0 50%) 0 100% / 6px 6px repeat-x,
+    var(--panel);
+}
+:root[data-theme='pixel'] .statusbar {
+  border-top: 0;
+  background: var(--bg);
+}
+:root[data-theme='pixel'] .sidebar {
+  border-left: 3px solid #110c26;
+}
+:root[data-theme='pixel'] .segmented {
+  padding: 0;
+  gap: 0;
+  border-color: transparent;
+  background: #1d1838;
+}
+:root[data-theme='pixel'] .seg-btn.active,
+:root[data-theme='pixel'] .btn.active:not(.home-tab),
+:root[data-theme='pixel'] .icon-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 -3px 0 0 #d08a26, inset 0 2px 0 0 rgb(255 255 255 / 0.4);
+}
+:root[data-theme='pixel'] :is(.btn-primary, .rv-go) {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 -3px 0 0 #d08a26, inset 0 2px 0 0 rgb(255 255 255 / 0.45);
+}
+:root[data-theme='pixel'] :is(.btn, .rv-go):active:not(:disabled) {
+  box-shadow: inset 0 2px 0 0 rgb(8 4 24 / 0.25);
+}
+:root[data-theme='pixel'] :is(.rv-go, .rv-grades button, .rv-say) {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .btn-ghost {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme='pixel'] .doc-tab.active {
+  border-color: transparent;
+  box-shadow: inset 0 3px 0 0 var(--accent);
+}
+:root[data-theme='pixel'] :is(.menu, .modal) {
+  border: 0;
+}
+/* (without weight: a field that has a ground of its own keeps it) */
+:where(:root[data-theme='pixel'] :is(input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea)) {
+  background: #1d1838;
+}
+:root[data-theme='pixel'] .home-thumb {
+  --line: #0f0b22;
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--frame);
+}
+:root[data-theme='pixel'] .home-card:hover .home-thumb {
+  --line: var(--accent);
+}
+:root[data-theme='pixel'] :is(.home-now-title, .set-nav h2, .rv-word, .rv-end h2) {
+  font-family: var(--font-px);
+}
+:root[data-theme='pixel'] :is(.jobs-progress, .jobs-progress-fill, .progress-seg, .lib-count) {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] input.set-switch.set-switch,
+:root[data-theme='pixel'] input.set-switch.set-switch::after {
+  border-radius: 0;
+}
+:root[data-theme='pixel'] .toast {
+  border-radius: 0;
+  background: #f6f1ff;
+  color: #2d2651;
+}
+/* (小页's window and its buttons are round everywhere else) */
+:root[data-theme='pixel'] :is(.pet-menu, .pet-bubble, .pet-tip, .pet-tile, .pet-menu-chip, .pet-chip, .pet-chip-btn, .pet-msg-q, .pet-seg, .pet-seg button, .pet-bubble textarea) {
+  border-radius: 0;
+}

@@ -120,7 +120,6 @@
 }
 .settings-nav-btn,
 .menu-item,
-.theme-item,
 .doc-tab {
   transition: background var(--motion-fast) ease, color var(--motion-fast) ease;
 }

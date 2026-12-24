@@ -1,0 +1,7 @@
+/* The later themes, one file each. Like those in ../themes.css they re-define the tokens of
+   styles.css and add a few rules that make them what they are. */
+@import './ink.css';
+@import './blueprint.css';
+@import './study.css';
+@import './pixel.css';
+@import './journal.css';

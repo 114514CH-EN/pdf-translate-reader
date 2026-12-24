@@ -22,9 +22,12 @@ import '@fontsource/nunito/latin-600.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/cormorant-garamond/latin-500.css';
 import '@fontsource/cormorant-garamond/latin-600.css';
+import '@fontsource/pixelify-sans/latin-600.css';
+import '@fontsource/patrick-hand/latin-400.css';
 import './styles.css';
 import './motion.css';
 import './themes.css';
+import './themes/index.css';
 import { startEnglish } from './lib/i18n';
 
 startEnglish();

@@ -41,7 +41,7 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - **Jump back**: after jumping from a thumbnail, the page box, the outline, search, notes or an assistant page reference, "返回第 N 页" appears at the bottom left; click it (or Alt+←) to return, and again to go forward
 - Long documents stay smooth: scrolling and paging through hundreds of pages no longer stutters; pages stay sharp through a quick scroll, and a hard fling shows readable previews that turn sharp as soon as you stop
 - Focus reading (F) hides every bar and leaves just the two pages
-- 9 themes: default light / dark, e-ink (pages in greyscale or original colour), soft green, Swiss, glass, OLED, neo-brutalist, organic; in dark themes pages can be dimmed or inverted for night reading
+- 14 themes: default light / dark, e-ink (pages in greyscale or original colour), soft green, Swiss, glass, OLED, neo-brutalist, organic, ink on rice paper, scrapbook, blueprint, candlelit study, pixel town; in dark themes pages can be dimmed or inverted for night reading
 
 ![Home page](docs/img/home.png)
 
@@ -82,7 +82,7 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 
 **Review**
 - **A daily round** (Review in the tab bar or on the home page): terms, highlighted passages, formulas and missed questions as a stack of cards that come back just before you would forget them, a few minutes a day. The answer is folded under the question: Space opens it, then "forgot / with effort / remembered". The open FSRS algorithm decides when a card comes next
-- Where it takes place depends on the theme, and the nine themes are nine different places: a window over a small town, an observatory at night, the deep sea, an engraved plate in an old book, a lotus pond, a Swiss poster, a lake in the mist, a wall of stickers, and a garden with the ground under it. What you see is your progress: one more bird, star or lotus for every card, remembered cards going to the day they come back, your days in a row, and the documents the cards are from
+- Where it takes place depends on the theme, and the fourteen themes are fourteen different places: a window over a small town, an observatory at night, the deep sea, an engraved plate in an old book, a lotus pond, a Swiss poster, a lake in the mist, a wall of stickers, a garden with the ground under it, a plum branch in ink, jars of paper stars, a circuit drawing, a library at night, and a pixel town at dusk. What you see is your progress: one more bird, red blossom or lit window for every card, remembered cards going to the day they come back, your days in a row, and the documents the cards are from
 - The places with a sky follow your computer's clock and the season, or keep one time of day; the button at the top right also removes the background
 - Terms and highlights need no work: a few join each day from the documents of the last three weeks, terms with the sentence they are used in. Edit the glossary and the card follows
 - **Formula cards**: select a formula (or click a formula block) and get a card that says what each quantity is, why the formula is needed and why it looks as it does, next to a picture of the original to check it against. You can edit it
@@ -91,7 +91,7 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 
 ![The daily round: cards on a line at the window, with 小页 standing on them](docs/img/review.png)
 
-![Nine themes, nine places to review](docs/img/review-places.webp)
+![Fourteen themes, fourteen places to review](docs/img/review-places.webp)
 
 **Desktop pet edition (小页)**
 - A second interface for the same app: the reading assistant becomes a small pet that opens a chat bubble when clicked and pops up when you ask about selected text
@@ -125,6 +125,8 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - API keys are stored encrypted (Windows DPAPI); the database is backed up automatically on start-up and can be brought back from the settings; updates install from Settings
 
 ![Settings: appearance](docs/img/settings.webp)
+
+![Scrapbook, blueprint, candlelit study, pixel town](docs/img/themes.webp)
 
 ## Quick start (Windows)
 

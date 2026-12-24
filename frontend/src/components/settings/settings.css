@@ -329,86 +329,22 @@ input.set-switch.set-switch:checked {
   color: var(--text-dim);
 }
 
-/* ---- themes: a page on its desk, in the theme's own three colours ---- */
+/* ---- themes (the pictures: components/theme-pic.css) ---- */
 .set-themes {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px 12px;
   padding: 6px 0 2px;
 }
-.set-theme {
-  display: grid;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: center;
-  font: inherit;
-  color: var(--text-dim);
-  cursor: pointer;
+.set-themes + h4,
+.set-theme-system + h4 {
+  margin-top: 18px;
 }
-.set-theme-pic {
-  position: relative;
-  display: block;
-  height: 62px;
-  overflow: hidden;
-  border-radius: 7px;
-  background: var(--a);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
-}
-.set-theme-pic i {
-  position: absolute;
-  left: 14%;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--b);
-}
-.set-theme-pic i:nth-child(1) { top: 14px; width: 46%; }
-.set-theme-pic i:nth-child(2) { top: 25px; width: 72%; opacity: 0.45; }
-.set-theme-pic i:nth-child(3) { top: 34px; width: 60%; opacity: 0.45; }
-.set-theme-pic b {
-  position: absolute;
-  left: 14%;
-  bottom: 9px;
-  width: 26%;
-  height: 8px;
-  border-radius: 3px;
-  background: var(--c);
-}
-.set-theme.is-system .set-theme-pic { background: linear-gradient(115deg, var(--a) 50%, var(--b) 50.5%); }
-.set-theme.is-system i:nth-child(1) { width: 30%; }
-.set-theme.is-system i:nth-child(2) { width: 34%; }
-.set-theme.is-system i:nth-child(3) { width: 24%; }
-.set-theme.is-swiss .set-theme-pic { border-radius: 0; }
-.set-theme.is-swiss b { border-radius: 0; left: auto; right: 0; bottom: 0; width: 38%; height: 40%; }
-.set-theme.is-swiss i { border-radius: 0; }
-.set-theme.is-glass .set-theme-pic { background: linear-gradient(130deg, #dfe6fb, #f3e6f4); }
-.set-theme.is-glass i { opacity: 0.7; }
-.set-theme.is-brutal .set-theme-pic { border-radius: 0; box-shadow: inset 0 0 0 2px #000, 3px 3px 0 #000; }
-.set-theme.is-brutal b { border-radius: 0; box-shadow: 0 0 0 1.5px #000; }
-.set-theme.is-brutal i { border-radius: 0; }
-.set-theme.is-organic .set-theme-pic { border-radius: 14px 5px 14px 5px; }
-.set-theme.is-organic b { border-radius: 6px 2px; }
-.set-theme.is-eink i { height: 2px; border-radius: 0; }
-.set-theme.is-eink b { height: 5px; border-radius: 0; }
-.set-theme-name {
+.set-theme-group {
+  margin: 10px 0 0;
   font-size: 12px;
-  line-height: 1.35;
-}
-.set-theme:hover .set-theme-name {
-  color: var(--text);
-}
-.set-theme[aria-checked='true'] .set-theme-pic,
-.set-theme:focus-visible .set-theme-pic {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.set-theme:focus-visible {
-  outline: none;
-}
-.set-theme[aria-checked='true'] .set-theme-name {
-  color: var(--accent);
-  font-weight: 600;
+  font-weight: 500;
+  color: var(--text-dim);
 }
 
 /* ---- keys ---- */

@@ -1,0 +1,145 @@
+/* ---------- 水墨宣纸 ----------
+   A painting on rice paper: washes instead of panels, one brush stroke where others draw a
+   line, buttons that are only words until they are pointed at, and one seal in cinnabar for
+   the thing to press. Titles and what is read are in Kaiti. */
+:root[data-theme='ink'] {
+  --bg: #f1ebdd;
+  --panel: #f8f4e9;
+  --panel-2: #ebe4d3;
+  --border: #c9bfa9;
+  --border-soft: #dfd7c5;
+  --text: #22272b;
+  --text-dim: #4f585d;
+  --text-faint: #5f676b;
+  --accent: #a5321e;
+  --accent-hover: #8a2716;
+  --accent-ink: #fdf6e8;
+  --accent-soft: rgb(165 50 30 / 0.1);
+  --danger: #9a2747;
+  --ok: #35694f;
+  --pane-bg: #e6decb;
+  --paper: #f8f2e3;
+  --shadow-rgb: 52 44 30;
+  --page-shadow: 0 0 0 1px rgb(120 104 74 / 0.24), 3px 6px 16px rgb(52 44 30 / 0.12);
+  --shadow: none;
+  --shadow-md: 0 1px 0 rgb(52 44 30 / 0.1);
+  --shadow-lg: 0 0 0 1px rgb(120 104 74 / 0.36), 4px 10px 30px rgb(52 44 30 / 0.18);
+  --radius: 2px;
+  --radius-lg: 3px;
+  --radius-btn: 2px;
+  --radius-sm: 2px;
+  --btn-bg: transparent;
+  --btn-border: transparent;
+  --btn-hover-bg: rgb(52 60 66 / 0.08);
+  --btn-hover-border: transparent;
+  --btn-shadow: none;
+  --focus: #a5321e;
+  --font-kai: 'Newsreader', 'STKaiti', 'Kaiti SC', KaiTi, '楷体', 'Noto Serif SC', 'Songti SC', serif;
+  --font-read: var(--font-kai);
+  /* fibres, long and short, pressed into the sheet */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='f' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .34' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .34 0 0 0 0 .2 0 0 0 2.2 -1.1'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23f)' opacity='.09'/%3E%3C/svg%3E");
+  /* one stroke of the brush: pressed down at the left, lifted at the right, dry towards the end */
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 8' preserveAspectRatio='none'%3E%3Cpath d='M0 3.4C6 1 16 1.200 32 1.600 140 2.800 300 1.800 420 2.600 500 3 560 2.400 600 3.600 540 4.200 470 4 400 4.600 280 5.600 130 5 40 6.200 18 6.800 4 6.400 0 3.400z' fill='%2322272b'/%3E%3Cpath d='M430 5.200h60M510 1.600h48M356 5.800h30' stroke='%2322272b' stroke-width='.6'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='ink'] :is(.pdf-pane, .translation-pane, .abs-view, .home) {
+  background-image: var(--grain);
+}
+:root[data-theme='ink'] :is(.pdf-page, .abs-view .abs-page, .thumb-img)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: var(--paper);
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme='ink'] :is(.home-thumb, .home-now-sheet) {
+  isolation: isolate;
+  background: var(--paper);
+}
+:root[data-theme='ink'] :is(.home-thumb, .home-now-sheet) img {
+  mix-blend-mode: multiply;
+}
+/* (without weight: a field that has a ground of its own keeps it) */
+:where(:root[data-theme='ink'] :is(input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea)) {
+  background: #fcf9f0;
+}
+
+/* the bar at the top is the first wash of the day, darker where the brush was set down */
+:root[data-theme='ink'] .topbar {
+  border-bottom: 0;
+  background:
+    radial-gradient(120% 220% at 0 0, rgb(70 84 92 / 0.3), transparent 46%),
+    radial-gradient(60% 180% at 78% 0, rgb(70 84 92 / 0.14), transparent 70%),
+    var(--panel-2);
+}
+:root[data-theme='ink'] .toolbar {
+  position: relative;
+  border-bottom-color: transparent;
+}
+:root[data-theme='ink'] .toolbar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 5px;
+  background: var(--stroke) 0 0 / 100% 100% no-repeat;
+  opacity: 0.72;
+  pointer-events: none;
+}
+:root[data-theme='ink'] :is(.btn, .cluster, .icon-btn.bordered, .segmented) {
+  border-color: transparent;
+}
+:root[data-theme='ink'] :is(.cluster, .segmented, .icon-btn.bordered) {
+  background: rgb(52 60 66 / 0.06);
+}
+:root[data-theme='ink'] .seg-btn.active,
+:root[data-theme='ink'] .btn.active:not(.home-tab),
+:root[data-theme='ink'] .icon-btn.active {
+  background: #333b40;
+  color: #f8f4e9;
+  /* no two edges of a brush mark are alike */
+  border-radius: 5px 3px 6px 2px / 3px 6px 3px 5px;
+}
+/* the seal */
+:root[data-theme='ink'] :is(.btn-primary, .rv-go) {
+  border-color: transparent;
+  border-radius: 4px 3px 5px 3px / 3px 5px 3px 4px;
+  background: var(--accent);
+  box-shadow: inset 0 0 0 2.500px var(--accent), inset 0 0 0 3.500px rgb(253 246 232 / 0.5);
+}
+:root[data-theme='ink'] .split-btn .btn-primary {
+  box-shadow: none;
+}
+:root[data-theme='ink'] .doc-tab.active,
+:root[data-theme='ink'] .doc-tabs .home-tab.active {
+  border-color: transparent;
+  background: transparent var(--stroke) 0 100% / 100% 5px no-repeat;
+  color: var(--text);
+  font-weight: 600;
+}
+:root[data-theme='ink'] .sidebar-tab.active {
+  background: transparent var(--stroke) 50% 100% / 86% 4px no-repeat;
+  color: var(--text);
+}
+:root[data-theme='ink'] :is(.progress-seg, .jobs-progress) {
+  border-radius: 0;
+}
+:root[data-theme='ink'] :is(.home-now-title, .flow-view, .note-content, .hl-quote, .md, .set-head h3, .set-sec > h3, .set-nav h2, .modal h2, .modal-head, .rv-word, .rv-answer, .rv-end h2, .rv-head h1) {
+  font-family: var(--font-kai);
+}
+:root[data-theme='ink'] :is(.set-head h3, .set-nav h2) {
+  font-size: 19px;
+}
+:root[data-theme='ink'] .set-sec > h3 {
+  font-size: 15.5px;
+}
+:root[data-theme='ink'] :is(.flow-sent-tgt, .flow-tgt, .note-content, .md) {
+  font-size: 1.1em;
+  line-height: 1.8;
+}
+:root[data-theme='ink'] .set-row {
+  border-top-color: transparent;
+  background: linear-gradient(90deg, var(--border), transparent 92%) 0 0 / 100% 1px no-repeat;
+}

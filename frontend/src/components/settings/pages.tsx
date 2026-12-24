@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api as client } from '../../api/client';
 import { getLang, setLang } from '../../lib/i18n';
-import { resolveTheme, THEMES, type ThemeMode } from '../../lib/theme';
+import { resolveTheme, THEME_GROUPS, THEMES, type ThemeMode } from '../../lib/theme';
 import { GOAL_CHOICES } from '../../pet/companion';
 import { loadPetOptions, PET_CHANGED_EVENT, PET_DRESS_EVENT, setPetOptions, type PetOptions } from '../../pet/options';
 import { loadPhysics, savePhysics, type PhysicsSettings } from '../../pet/physics';
@@ -12,6 +12,7 @@ import { useViewStore } from '../../stores/view';
 import type { AssistantApiSettings } from '../../types';
 import { setSkipEstimate, skipEstimate } from '../EstimateDialog';
 import { Icon } from '../Icon';
+import { ThemeCard } from '../ThemeCard';
 import { Choice, Row, Section, Select, Switch } from './parts';
 import { canThink, LANGS, ServiceRows, THINKING } from './Service';
 
@@ -28,17 +29,19 @@ export function LookPage() {
   return (
     <>
       <Section title="主题" note="整个软件一起换，复习时的地方也跟着变。">
-        <div className="set-themes" role="radiogroup" aria-label="主题" data-row="theme" id="set-theme">
-          {THEMES.map((t) => (
-            <button key={t.id} type="button" role="radio" aria-checked={t.id === theme} className={`set-theme is-${t.id}`} title={t.note} onClick={() => changeUi({ theme: t.id })}>
-              <span className="set-theme-pic" aria-hidden="true" style={{ ['--a' as string]: t.swatch[0], ['--b' as string]: t.swatch[1], ['--c' as string]: t.swatch[2] }}>
-                <i />
-                <i />
-                <i />
-                <b />
-              </span>
-              <span className="set-theme-name">{t.name}</span>
-            </button>
+        <Row id="follow" label="跟随系统" note="白天用默认亮色，电脑换成深色时用默认暗色">
+          <Switch id="follow" on={theme === 'system'} onChange={(on) => changeUi({ theme: on ? 'system' : now })} />
+        </Row>
+        <div role="radiogroup" aria-label="主题" data-row="theme" id="set-theme">
+          {THEME_GROUPS.map((g) => (
+            <div key={g.title} role="group" aria-label={g.title}>
+              <h4 className="set-theme-group">{g.title}</h4>
+              <div className="set-themes">
+                {g.items.map((t) => (
+                  <ThemeCard key={t.id} theme={t} role="radio" on={t.id === theme} onPick={() => changeUi({ theme: t.id })} />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       </Section>

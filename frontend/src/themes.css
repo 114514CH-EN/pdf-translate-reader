@@ -167,8 +167,7 @@
 }
 :root[data-theme='eink'] .icon-btn.bordered:hover:not(:disabled),
 :root[data-theme='eink'] .zoom-label:hover,
-:root[data-theme='eink'] .menu-item:hover,
-:root[data-theme='eink'] .theme-item:hover {
+:root[data-theme='eink'] .menu-item:hover {
   background: var(--panel-2);
   color: var(--ink);
 }
