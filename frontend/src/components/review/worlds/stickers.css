@@ -1,0 +1,56 @@
+/* 新粗野主义: a wall for stickers */
+.rv[data-world='stickers'] { --ink: #000; --ink-dim: #3a3a3a; --rule: #000; background: #fff8e7; }
+[data-world='stickers'] .sc { background: #fff8e7; }
+.st-rays { position: absolute; left: 50%; top: 34%; width: 250vmax; height: 250vmax; translate: -50% -50%; background: repeating-conic-gradient(from 3deg, #ffe66d 0 11.25deg, #fff8e7 0 22.5deg); }
+.st-rays.is-party { animation: st-spin 1.6s cubic-bezier(0.5, 0, 0.2, 1); }
+@keyframes st-spin { to { transform: rotate(90deg); } }
+.st-dots { position: absolute; inset: 0; background: radial-gradient(#000 1.5px, transparent 1.9px) 0 0 / 22px 22px; opacity: 0.2; mask-image: linear-gradient(200deg, #000, transparent 46%); }
+.st-check { position: absolute; inset: auto 0 var(--sill); height: calc(var(--u) * 26); border-top: 4px solid #000; background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / calc(var(--u) * 26) calc(var(--u) * 26); }
+
+.st-sticker svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.st-word { font: 900 30px/1 var(--font-ui, system-ui), sans-serif; text-anchor: middle; letter-spacing: -1px; }
+.st-word.is-small { font-size: 23px; letter-spacing: 0; }
+.st-sticker.is-fresh { animation: st-slap 0.42s cubic-bezier(0.3, 0, 0.3, 1); }
+@keyframes st-slap { 0% { transform: scale(2.4) rotate(24deg); opacity: 0; } 46% { transform: scale(0.86); opacity: 1; } 70% { transform: scale(1.09) rotate(-3deg); } }
+.st-sticker.is-party { animation: st-jump 0.5s cubic-bezier(0.3, 0, 0.3, 1) var(--turn) 2; }
+@keyframes st-jump { 40% { transform: translateY(-26px) rotate(8deg); } }
+
+.st-floor { background: #7bdff2; border-top: 4px solid #000; }
+[data-world='stickers'] .rv-props > * { bottom: calc(var(--u) * 24); }
+.st-tapes { display: flex; flex-direction: column; gap: 0; width: calc(var(--u) * 208); filter: drop-shadow(5px 5px 0 #000); }
+.st-tapes span { position: relative; height: calc(var(--u) * 31); margin-top: -3px; padding: calc(var(--u) * 4) calc(var(--u) * 30) calc(var(--u) * 4) calc(var(--u) * 14); border: 3px solid #000; background: repeating-linear-gradient(90deg, transparent 0 calc(100% - var(--u) * 22), #000 calc(100% - var(--u) * 22) calc(100% - var(--u) * 20), transparent calc(100% - var(--u) * 20) calc(100% - var(--u) * 14), #000 calc(100% - var(--u) * 14) calc(100% - var(--u) * 12), transparent calc(100% - var(--u) * 12)), var(--c); transition: translate 0.24s cubic-bezier(0.3, 1.8, 0.6, 1); }
+.st-tapes b { display: block; height: 100%; padding: 0 7px; background: #fff; border: 2px solid #000; color: #000; font-weight: 800; line-height: calc(var(--u) * 23 - 10px); }
+.st-tapes .is-here { translate: calc(var(--u) * 13) 0; z-index: 2; }
+.st-tapes .is-here b { background: #ffe66d; }
+
+.st-days { display: grid; justify-items: center; width: calc(var(--u) * 88); margin-left: calc(var(--u) * 14); padding: calc(var(--u) * 30) 0 calc(var(--u) * 7); border: 3px solid #000; background: #fff; box-shadow: 5px 5px 0 #000; }
+.st-days svg { position: absolute; left: 50%; top: calc(var(--u) * -36); width: calc(var(--u) * 54); translate: -50% 0; }
+.st-days b { font-size: calc(var(--u) * 42); font-weight: 900; line-height: 1; letter-spacing: -0.05em; color: #000; }
+.st-days span { font-size: max(10.5px, calc(var(--u) * 11.5)); font-weight: 800; color: #000; }
+
+.st-week { align-items: end; height: calc(var(--u) * 134); }
+.st-week > div { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.st-week b { margin-bottom: calc(var(--u) * 6); text-align: center; font-size: max(13px, calc(var(--u) * 16)); font-weight: 900; color: #000; }
+.st-tower { display: flex; flex-direction: column-reverse; min-height: calc(var(--u) * 14); padding: 0 calc(var(--u) * 4); }
+.st-tower i { position: relative; height: calc(var(--u) * 13); margin-top: -2.5px; border: 2.5px solid #000; background: var(--c); }
+.st-tower i:last-child::before { content: ''; position: absolute; left: 18%; bottom: 100%; width: 22%; height: calc(var(--u) * 5); border: 2.5px solid #000; border-bottom: 0; background: var(--c); box-shadow: calc(var(--u) * 13) 0 0 -2.5px var(--c), calc(var(--u) * 13) 0 0 0 #000; }
+.st-tower i.is-new { animation: st-drop 0.3s cubic-bezier(0.4, 0, 0.9, 0.6); }
+@keyframes st-drop { 0% { transform: translateY(calc(var(--u) * -34)); } 70% { transform: none; } 84% { transform: scaleY(0.7); } }
+.st-week small { padding: 3px 0; background: #000; color: #fff; font-weight: 800; text-align: center; }
+
+[data-world='stickers'] :is(.rv-card, .rv-sheet) { border: 4px solid #000; border-radius: 0; box-shadow: 9px 9px 0 #000; animation: st-stick 0.26s cubic-bezier(0.3, 0, 0.3, 1); }
+@keyframes st-stick { 0% { transform: scale(1.05) rotate(1.4deg); } 60% { transform: scale(0.99); } }
+[data-world='stickers'] .rv-under { border: 4px solid #000; border-radius: 0; box-shadow: none; rotate: calc((var(--i) - 2.4) * 1.1deg); }
+[data-world='stickers'] .rv-under:nth-of-type(3) { background: #ffd93d; }
+[data-world='stickers'] .rv-under:nth-of-type(4) { background: #ff7bac; rotate: 1.8deg; }
+[data-world='stickers'] .rv-from { border-bottom: 3px solid #000; }
+[data-world='stickers'] .rv-word { font-weight: 900; }
+[data-world='stickers'] :is(.rv-go, .rv-grades button, .rv-undo:not(:disabled), .rv-say) { border: 3px solid #000; border-radius: 0; box-shadow: 4px 4px 0 #000; }
+[data-world='stickers'] :is(.rv-go, .rv-grades button):active { translate: 3px 3px; box-shadow: 1px 1px 0 #000; }
+[data-world='stickers'] .rv-ghost-card { border: 4px solid #000; border-radius: 0; box-shadow: 9px 9px 0 #000; }
+[data-world='stickers'] .rv-tabs button[aria-selected='true'] { font-weight: 800; }
+[data-world='stickers'] .rv-tabs button[aria-selected='true']::after { height: 4px; }
+[data-world='stickers'] .rv-head { background: #fff; border-bottom: 4px solid #000; }
+.st-tape { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.st-tape i { position: absolute; left: -34px; top: -9px; width: 104px; height: 30px; rotate: -32deg; background: #ff7bac; filter: drop-shadow(2px 0 0 #000) drop-shadow(-2px 0 0 #000) drop-shadow(0 2px 0 #000) drop-shadow(0 -2px 0 #000); clip-path: polygon(0 0, 100% 0, 95% 17%, 100% 33%, 95% 50%, 100% 67%, 95% 83%, 100% 100%, 0 100%, 5% 83%, 0 67%, 5% 50%, 0 33%, 5% 17%); }
+.st-tape i:last-child { left: auto; right: -34px; rotate: 32deg; background: #3ddc97; }

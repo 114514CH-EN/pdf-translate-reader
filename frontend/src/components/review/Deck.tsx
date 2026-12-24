@@ -7,7 +7,8 @@ import type { Grade, ReviewCard } from '../../types';
 import { Icon } from '../Icon';
 import { InlineMarkdown } from '../Markdown';
 import { Back, Front, KIND_NAME } from './CardFace';
-import { Line } from './Line';
+import { worldNow } from './worlds';
+import { launch } from './worlds/kit';
 
 export interface Tally {
   right: number;
@@ -31,38 +32,18 @@ export const inDays = (n: number) => (n <= 1 ? '明天' : `${n} 天后`);
 export const underHead = (e: UIEvent<HTMLElement>) => e.currentTarget.toggleAttribute('data-down', e.currentTarget.scrollTop > 4);
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.theme === 'eink';
 
-/** A card that is done flies into the compartment of the day it comes back on. False: there is no
- *  box to be seen (a narrow window), or nothing is to move. */
+/** A card that is done goes to the day it comes back on. False: that day is not to be seen (a
+ *  narrow window), or nothing is to move. */
 function flyToBox(id: number, day: number): boolean {
   const card = document.querySelector<HTMLElement>('.rv-card');
-  const slot = document.querySelector<HTMLElement>(`.rv-box [data-slot="${Math.min(8, day)}"]`);
-  const room = card?.closest('.rv');
+  const slot = document.querySelector<HTMLElement>(`.rv-week [data-slot="${Math.min(8, day)}"]`);
+  const room = card?.closest<HTMLElement>('.rv');
   if (!card || !slot || !room || !slot.offsetParent || calm()) return false;
-  const a = card.getBoundingClientRect();
-  const b = slot.getBoundingClientRect();
-  const h = Math.min(a.height, 240);
-  const ghost = document.createElement('div');
-  ghost.className = 'rv-ghost';
-  Object.assign(ghost.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${h}px` });
-  room.appendChild(ghost);
-  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
-  const dy = b.top + 26 - (a.top + h / 2);
-  const small = (b.width * 0.8) / a.width;
-  const done = () => {
-    ghost.remove();
+  launch(card, slot, room, worldNow().flight, () => {
     const s = useReviewStore.getState();
     // (undone while it was in the air: then it is not there any more)
     if (s.landed.some((x) => x.id === id && x.flying)) s.land(id, day, false);
-  };
-  ghost.animate(
-    [
-      { transform: 'none' },
-      { transform: `translate(${dx * 0.42}px, ${dy * 0.12 - 26}px) rotate(7deg) scale(0.5)`, offset: 0.4 },
-      { transform: `translate(${dx}px, ${dy - 74}px) rotate(-4deg) scale(${small * 1.25})`, offset: 0.8 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${small})` },
-    ],
-    { duration: 640, easing: 'cubic-bezier(0.45, 0.05, 0.5, 1)' },
-  ).onfinish = done;
+  });
   return true;
 }
 
@@ -195,6 +176,9 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
+  const done = quiz ? tally.right : total - queue.length;
+  useEffect(() => useReviewStore.getState().setPlay(done, total), [done, total]);
+  const { Hold } = worldNow();
   const from = card?.doc_title ?? null;
   useEffect(() => useReviewStore.getState().show(from), [from]);
 
@@ -204,7 +188,7 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
     <>
       <div className="rv-stage" onScroll={underHead}>
         <div className="rv-deck" style={{ ['--under' as string]: Math.min(4, queue.length - 1) }}>
-          <Line birds={quiz ? tally.right : total - queue.length} />
+          <Hold />
           {Array.from({ length: Math.min(4, queue.length - 1) }, (_, i) => (
             <span key={i} className="rv-under" style={{ ['--i' as string]: i + 1 }} aria-hidden="true" />
           ))}

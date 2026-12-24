@@ -1,0 +1,91 @@
+/* 有机自然: a garden and the ground under it */
+.rv[data-world='garden'] {
+  --ink: #3b4630; --ink-dim: rgb(59 70 48 / 0.74);
+  --g0: #f3ecdb; --g1: #efe2c4; --g2: #eed6ac; --sun: #dd9560;
+  --h0: #c3cba6; --h1: #a5b487; --h2: #87996b; --turf: #6c8053; --e0: #7b5c43; --e1: #674a36; --e2: #533a2b;
+  --leaf0: #87996b; --leaf1: #6c8053; --leaf2: #a3b07f; --night: 0;
+}
+.rv[data-world='garden'][data-hour='dawn'] { --g0: #f3e6dc; --g1: #f3d9c4; --g2: #f3c9a4; --sun: #e88f6a; }
+.rv[data-world='garden'][data-hour='dusk'] { --g0: #a98a94; --g1: #d79f86; --g2: #f0b67c; --sun: #f3cf8a; --h0: #b9a083; --h1: #928a66; --h2: #717a54; --turf: #566644; --e0: #65493a; --e1: #543b2e; --e2: #433025; --night: 0.12; }
+.rv[data-world='garden'][data-hour='night'] { --ink: #f3efe0; --ink-dim: rgb(243 239 224 / 0.76); --g0: #2a3841; --g1: #3b4d50; --g2: #5b6d60; --h0: #51644f; --h1: #42563f; --h2: #344733; --turf: #2b3d2a; --e0: #45342a; --e1: #382a22; --e2: #2b201a; --leaf0: #3c5138; --leaf1: #31452f; --leaf2: #4b6146; --night: 0.34; }
+.rv[data-world='garden'][data-season='autumn'] { --leaf0: #cf8a45; --leaf1: #b9673a; --leaf2: #dfae5c; --h0: #d3c08c; --h1: #bfa463; }
+.rv[data-world='garden'][data-season='winter'] { --h0: #dde2dc; --h1: #ccd5ca; --h2: #b4c2b0; --leaf0: #8b9d80; --leaf1: #6f8468; --leaf2: #a9b89d; --g0: #ece9e2; --g1: #e9e2d4; --g2: #ecd9bf; }
+.rv[data-world='garden'][data-season='autumn'][data-hour='night'] { --h0: #6b5f45; --h1: #55503a; --leaf0: #80562f; --leaf1: #6b3f28; --leaf2: #8f6d3c; }
+.rv[data-world='garden'][data-season='winter'][data-hour='night'] { --h0: #6d7d7d; --h1: #5b6c6c; --h2: #4a5a58; --g0: #232f3b; --g1: #35464f; --g2: #566a6b; }
+[data-world='garden'] .sc { background: linear-gradient(var(--g0), var(--g1) 46%, var(--g2) 72%); }
+.ga-sun { fill: var(--sun); }
+.ga-ring { fill: var(--sun); }
+.ga-moon { fill: #f5edd2; }
+.ga-moon-dark { fill: #fff; opacity: 0.06; }
+.ga-clouds { fill: #fffaf0; opacity: calc(0.86 - var(--night) * 2); }
+.ga-hill.is-back { fill: var(--h0); }
+.ga-hill.is-middle { fill: var(--h1); }
+.ga-hill.is-front { fill: var(--h2); }
+.ga-cloth { fill: none; stroke: #fff; stroke-opacity: 0.24; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rv[data-hour='night'] .ga-cloth { stroke-opacity: 0.1; }
+.ga-crown { fill: color-mix(in srgb, var(--h1) 72%, var(--leaf0)); }
+.ga-crown.is-2 { fill: color-mix(in srgb, var(--h1) 46%, var(--leaf0)); }
+.ga-crown.is-3 { fill: color-mix(in srgb, var(--h1) 58%, var(--leaf2)); }
+.ga-bark { fill: color-mix(in srgb, var(--e0) 70%, var(--h1)); }
+.ga-rib { fill: none; stroke: #fff; stroke-opacity: 0.3; stroke-width: 1.8; stroke-linecap: round; }
+
+.ga-spot { filter: brightness(calc(1 - var(--night))); }
+.ga-spot > svg, .ga-plant, .ga-plant svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ga-plant, .ga-sway { transform-origin: 50% 97%; }
+.ga-stem { fill: none; stroke: #5d7347; stroke-width: 2.6; stroke-linecap: round; }
+.ga-green { fill: #6f8a55; color: #6f8a55; }
+.ga-green.is-dark { fill: #587046; color: #587046; }
+.ga-seedling { fill: #7f9a62; stroke: #587046; stroke-width: 1.4; stroke-linecap: round; }
+.ga-plant.is-fresh { animation: ga-grow 1.2s cubic-bezier(0.2, 1.3, 0.4, 1); }
+@keyframes ga-grow { 0% { transform: scale(0.2, 0); } 60% { transform: scale(0.94, 1.08); } }
+.ga-plant.is-party { animation: ga-nod 0.8s ease-in-out var(--turn) 2; }
+@keyframes ga-nod { 30% { transform: rotate(-9deg) scale(1.06); } 70% { transform: rotate(9deg) scale(1.06); } }
+
+.ga-soil.is-0 { fill: var(--e0); } .ga-soil.is-1 { fill: var(--e1); } .ga-soil.is-2 { fill: var(--e2); }
+.ga-grass { fill: var(--turf); }
+.rv[data-season='winter'] .ga-grass { fill: color-mix(in srgb, var(--turf) 72%, #fff); }
+.ga-roots { fill: none; stroke: #d3b48a; stroke-opacity: 0.42; stroke-width: 2.2; stroke-linecap: round; }
+.ga-worm { fill: none; stroke: #c98379; stroke-width: 7; stroke-linecap: round; }
+.ga-worm.is-light { stroke: #e2a89c; stroke-width: 2.4; stroke-dasharray: 2 4; }
+
+/* the layers of the ground */
+.ga-layers { left: 0 !important; bottom: 0 !important; display: flex; flex-direction: column; width: calc(max(26px, 50vw - var(--u) * 700) + var(--u) * 214); mask-image: linear-gradient(90deg, #000 78%, transparent); }
+.ga-layers span { position: relative; display: flex; align-items: center; gap: calc(var(--u) * 6); height: calc(var(--u) * 36); margin-top: calc(var(--u) * -5); padding: calc(var(--u) * 5) calc(var(--u) * 40) 0 max(26px, calc(50vw - var(--u) * 700)); background: radial-gradient(circle at 20% 60%, rgb(255 236 200 / 0.24) 0 1.6px, transparent 2px) 0 0 / 37px 21px, radial-gradient(circle at 70% 40%, rgb(30 15 5 / 0.24) 0 1.8px, transparent 2.2px) 0 0 / 29px 17px, var(--c); border-radius: 0 46% 0 0 / 0 26% 0 0; filter: brightness(calc(1 - var(--night) * 0.8)); }
+.ga-layers span:nth-child(odd) { border-radius: 0 0 0 0; clip-path: polygon(0 10%, 16% 3%, 33% 13%, 52% 4%, 70% 14%, 100% 4%, 100% 100%, 0 100%); }
+.ga-layers span:nth-child(even) { clip-path: polygon(0 4%, 20% 14%, 41% 3%, 60% 13%, 82% 3%, 100% 12%, 100% 100%, 0 100%); }
+.ga-layers b { color: #f7e9d0; text-shadow: 0 1px 1px rgb(40 20 5 / 0.4); }
+.ga-layers .is-here { background-color: #c9873f; }
+.ga-layers .is-here b { color: #fff8e6; font-weight: 700; }
+.ga-layers svg { flex: none; width: calc(var(--u) * 21); height: calc(var(--u) * 21); }
+
+.ga-stump { bottom: calc(var(--u) * 112) !important; width: calc(var(--u) * 118); margin-left: calc(var(--u) * 6); filter: brightness(calc(1 - var(--night))); }
+.ga-stump svg { width: 100%; }
+.ga-stump-bark { fill: #7d5c43; }
+.ga-moss { stroke: #7f9a62; }
+
+/* where the seeds lie */
+.ga-week { align-items: start; height: calc(var(--u) * 146); bottom: calc(var(--u) * 6) !important; }
+.ga-week > div { display: flex; flex-direction: column; align-items: center; min-width: 0; color: #f7e9d0; }
+.ga-week small { padding: 0 3px; border-radius: 4px; background: rgb(40 22 8 / 0.34); }
+.ga-shaft { width: 0; height: calc(var(--u) * (3 + var(--d) * 6.4)); border-left: 2px dotted rgb(247 233 208 / 0.42); }
+.ga-week svg { width: calc(var(--u) * 46); height: calc(var(--u) * 35); margin: 0 -4px; overflow: visible; }
+.ga-hole { fill: rgb(30 16 7 / 0.46); stroke: rgb(247 233 208 / 0.2); stroke-width: 1.2; }
+.is-some > svg .ga-hole { fill: rgb(30 16 7 / 0.6); stroke: rgb(247 233 208 / 0.44); }
+.ga-week b { min-height: 1.35em; }
+.ga-week svg.is-new { animation: ga-sink 0.5s ease-out; }
+@keyframes ga-sink { 0% { transform: scale(1.22, 0.84); } 60% { transform: scale(0.95, 1.06); } }
+
+/* the branch */
+.ga-branch { position: absolute; left: 50%; top: -88px; width: 1200px; height: 90px; translate: -50% 0; z-index: 12; pointer-events: none; }
+.ga-branch > svg { overflow: visible; }
+.ga-branch > svg:first-child { position: absolute; inset: 0; filter: brightness(calc(1 - var(--night) * 0.4)) drop-shadow(0 5px 5px rgb(70 50 20 / 0.24)); }
+.ga-wood { fill: #7a5a41; }
+.ga-leaf.is-0 > path:first-child { fill: var(--leaf0); } .ga-leaf.is-1 > path:first-child { fill: var(--leaf1); } .ga-leaf.is-2 > path:first-child { fill: var(--leaf2); }
+.ga-vein { fill: none; stroke: #fff; stroke-opacity: 0.36; stroke-width: 1.3; stroke-linecap: round; }
+.ga-loop { position: absolute; bottom: -19px; }
+.ga-loop.is-left { left: calc(50% - min(132px, 5vw + 20px)); }
+.ga-loop.is-right { left: calc(50% + min(92px, 5vw)); }
+[data-world='garden'] :is(.rv-card, .rv-sheet) { border-radius: 4px 9px 6px 10px; box-shadow: 0 14px 30px rgb(80 55 20 / 0.24); transform-origin: 50% -46px; }
+[data-world='garden'] .rv-under { border-radius: 8px 5px 10px 4px; transform-origin: 50% -46px; }
+[data-plain] .ga-branch > svg:first-child { opacity: 0.9; }
+@media (max-width: 1060px) { .ga-stump { left: 14px; } }

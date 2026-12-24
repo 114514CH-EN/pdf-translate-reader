@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
-import { keepSky, SKIES, skyChoice, type SkyChoice } from '../../lib/sky';
+import { keepSky, SKIES, skyAt, skyChoice, type Sky, type SkyChoice } from '../../lib/sky';
 import { tellPet, useReviewStore } from '../../stores/review';
 import { useViewStore } from '../../stores/view';
 import type { ReviewCard } from '../../types';
@@ -9,20 +9,24 @@ import { AllCards } from './AllCards';
 import { Back } from './CardFace';
 import { Deck, underHead, type Tally } from './Deck';
 import { FormulaForm } from './FormulaForm';
-import { Line } from './Line';
-import { Scene, useSky } from './Scene';
-import { Sill } from './Sill';
+import { worldNow } from './worlds';
 import './review.css';
 import './scene.css';
 
+const BARE: [SkyChoice, string][] = [
+  ['auto', '这个主题的背景'],
+  ['plain', '不要背景'],
+];
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** One sheet on the line, where the cards were: the end of a round, or a word to the reader. */
 function Sheet({ birds = 0, party, className = 'rv-end', children }: { birds?: number; party?: boolean; className?: string; children: ReactNode }) {
+  const { Hold } = worldNow();
+  useEffect(() => useReviewStore.getState().setPlay(birds, birds, !!party), [birds, party]);
   return (
     <div className="rv-stage" onScroll={underHead}>
       <div className="rv-deck" style={{ ['--under' as string]: 0 }}>
-        <Line birds={birds} party={party} />
+        <Hold />
         <article className={`rv-sheet ${className}`}>{children}</article>
       </div>
     </div>
@@ -200,10 +204,11 @@ function Quiz() {
 }
 
 function Writing({ text }: { text: string }) {
+  const { Hold } = worldNow();
   return (
     <div className="rv-stage" onScroll={underHead}>
       <div className="rv-deck" style={{ ['--under' as string]: 0 }}>
-        <Line birds={0} />
+        <Hold />
         <article className="rv-card is-writing" aria-busy="true">
           <p className="rv-saying">{text}</p>
           {[62, 88, 74, 40].map((w, i) => (
@@ -241,6 +246,7 @@ function Made() {
   const close = useReviewStore((s) => s.close);
   const openSettings = useViewStore((s) => s.openSettings);
   const [editing, setEditing] = useState<number | null>(null);
+  const { Hold } = worldNow();
   if (writing) return <Writing text={`正在写第 ${page} 页的公式卡…`} />;
   if (error) return <Failed error={error} onRetry={() => void useReviewStore.getState().makeFormula()} onSettings={() => openSettings('assistant')} />;
   if (!cards.length)
@@ -259,7 +265,7 @@ function Made() {
       <div className="rv-stage" onScroll={underHead}>
         {cards.map((c, i) => (
           <div className="rv-deck" key={c.id} style={{ ['--under' as string]: 0 }}>
-            {i === 0 && <Line birds={0} />}
+            {i === 0 && <Hold />}
             <article className="rv-card is-shown">
               {editing === c.id ? (
                 <FormulaForm
@@ -319,9 +325,21 @@ function Made() {
   );
 }
 
-/** 窗外: the time as it is, one time of day for good, or none of it. */
-function SkyMenu({ choice, night, open, setOpen, onPick }: { choice: SkyChoice; night: boolean; open: boolean; setOpen: (v: boolean) => void; onPick: (c: SkyChoice) => void }) {
+/** The time, and what it looks like outside at that time. */
+function useSky(choice: SkyChoice): { now: Date; sky: Sky } {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 20_000);
+    return () => window.clearInterval(t);
+  }, []);
+  return useMemo(() => ({ now, sky: skyAt(now, choice) }), [now, choice]);
+}
+
+/** 背景: the time as it is, one time of day for good, or no view at all. */
+function SkyMenu({ choice, hours, night, open, setOpen, onPick }: { choice: SkyChoice; hours: boolean; night: boolean; open: boolean; setOpen: (v: boolean) => void; onPick: (c: SkyChoice) => void }) {
   const box = useRef<HTMLDivElement>(null);
+  // (where the hour makes no difference, a chosen one counts as “with a view”)
+  const now = hours || choice === 'plain' ? choice : 'auto';
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {
@@ -332,17 +350,17 @@ function SkyMenu({ choice, night, open, setOpen, onPick }: { choice: SkyChoice; 
   }, [open, setOpen]);
   return (
     <div className="rv-sky" ref={box}>
-      <button type="button" className="icon-btn" title="窗外" aria-label="窗外" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="icon-btn" title="背景" aria-label="背景" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={night ? 'moon' : 'sun'} size={18} />
       </button>
       {open && (
         <div className="menu" role="menu">
-          {SKIES.map(([k, name]) => (
+          {(hours ? SKIES : BARE).map(([k, name]) => (
             <button
               key={k}
               type="button"
               role="menuitemradio"
-              aria-checked={choice === k}
+              aria-checked={now === k}
               className="menu-item"
               onClick={() => {
                 onPick(k);
@@ -350,7 +368,7 @@ function SkyMenu({ choice, night, open, setOpen, onPick }: { choice: SkyChoice; 
               }}
             >
               <span>{name}</span>
-              {choice === k && <Icon name="check" size={14} />}
+              {now === k && <Icon name="check" size={14} />}
             </button>
           ))}
         </div>
@@ -376,10 +394,11 @@ function Room() {
   const [menu, setMenu] = useState(false);
   const menuOpen = useRef(false);
   menuOpen.current = menu;
-  const { scheme, theme } = document.documentElement.dataset;
-  const paper = theme === 'eink';
-  const { now, sky } = useSky(paper && choice !== 'plain' ? 'day' : choice, scheme === 'dark');
-  const night = sky.hour === 'night' || sky.hour === 'dusk';
+  const { id, hours, Back, Desk } = worldNow();
+  const plain = choice === 'plain';
+  const { now, sky } = useSky(choice);
+  const night = hours ? sky.hour === 'night' || sky.hour === 'dusk' : document.documentElement.dataset.scheme === 'dark';
+  const lit = (today?.done ?? 0) + landed;
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLElement | null>(null);
 
@@ -416,9 +435,13 @@ function Room() {
 
   const tabs = view === 'today' || view === 'all';
   return (
-    <div className="rv" role="dialog" aria-modal="true" aria-label={tabs ? '复习' : view === 'quiz' ? '本页自测' : '公式卡'} ref={box} data-hour={sky.hour} data-season={sky.season} data-plain={choice === 'plain' || undefined}>
-      <Scene now={now} sky={sky} plain={choice === 'plain'} lit={(today?.done ?? 0) + landed} />
-      <Sill />
+    <div className="rv" role="dialog" aria-modal="true" aria-label={tabs ? '复习' : view === 'quiz' ? '本页自测' : '公式卡'} ref={box} data-world={id} data-hour={sky.hour} data-season={sky.season} data-plain={plain || undefined}>
+      {!plain && (
+        <div className="sc" aria-hidden="true">
+          <Back now={now} sky={sky} lit={lit} />
+        </div>
+      )}
+      <Desk now={now} sky={sky} lit={lit} />
       <header className="rv-head">
         {tabs ? (
           <div className="rv-tabs" role="tablist">
@@ -433,18 +456,17 @@ function Room() {
           <h1>{view === 'quiz' ? `第 ${page} 页自测` : '公式卡'}</h1>
         )}
         {tabs && !!today && today.streak > 1 && <span className="rv-streak">{`连续 ${today.streak} 天`}</span>}
-        {!paper && (
-          <SkyMenu
-            choice={choice}
-            night={night}
-            open={menu}
-            setOpen={setMenu}
-            onPick={(c) => {
-              keepSky(c);
-              setChoice(c);
-            }}
-          />
-        )}
+        <SkyMenu
+          choice={choice}
+          hours={hours}
+          night={night}
+          open={menu}
+          setOpen={setMenu}
+          onPick={(c) => {
+            keepSky(c);
+            setChoice(c);
+          }}
+        />
         <button type="button" className="icon-btn rv-close" title="关闭（Esc）" aria-label="关闭" onClick={close}>
           <Icon name="close" size={18} />
         </button>

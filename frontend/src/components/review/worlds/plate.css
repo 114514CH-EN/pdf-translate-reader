@@ -1,0 +1,67 @@
+/* 电子墨水: a plate in an old book */
+.rv[data-world='plate'] { --leaf: #f3f0e8; --pen: #2b2a27; --ink: #1d1c1a; --ink-dim: #55524b; --rule: #2b2a27; background: var(--leaf); }
+[data-world='plate'] .sc { background: var(--leaf); }
+[data-world='plate'] .sc-view { clip-path: inset(18px); }
+.pl-line { fill: none; stroke: var(--pen); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+.pl-line.is-heavy { stroke-width: 1.9; }
+.pl-paper { fill: var(--leaf); }
+.pl-ink { fill: var(--pen); }
+.pl-ghost { fill: none; stroke: var(--pen); stroke-width: 0.8; stroke-opacity: 0.34; stroke-dasharray: 1.6 2.6; }
+.pl-caption { fill: var(--pen); font-size: 13.5px; text-anchor: middle; }
+.pl-roman { fill: var(--pen); font: 600 13px/1 'Source Serif 4', 'Noto Serif', Georgia, serif; text-anchor: middle; }
+
+/* the frame of the page: a heavy rule, a fine one, a turn at every corner */
+.pl-frame { position: absolute; inset: 11px; border: 3px solid var(--pen); }
+.pl-frame::before { content: ''; position: absolute; inset: 4px; border: 1px solid var(--pen); }
+.pl-frame::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  --turn: radial-gradient(circle at 0 0, transparent 0 9px, var(--pen) 9.500px 10.500px, var(--leaf) 11px 13px, var(--pen) 13.500px 15.500px, transparent 16px);
+  background:
+    radial-gradient(circle at 0 0, var(--leaf) 0 9px, var(--pen) 9.500px 10.500px, var(--leaf) 11px 13.500px, var(--pen) 14px 16px, transparent 16.500px) 0 0 / 18px 18px no-repeat,
+    radial-gradient(circle at 100% 0, var(--leaf) 0 9px, var(--pen) 9.500px 10.500px, var(--leaf) 11px 13.500px, var(--pen) 14px 16px, transparent 16.500px) 100% 0 / 18px 18px no-repeat;
+}
+[data-world='plate'] .rv-head { padding: 8px 34px 0 36px; height: 60px; margin-bottom: -8px; }
+
+/* 正 */
+.pl-tally { position: absolute; left: calc(50% + min(50% - 60px, var(--u) * 660)); top: calc(var(--u) * 236); translate: -100% 0; text-align: center; }
+.pl-tally > div { display: grid; grid-template-columns: repeat(var(--cols), calc(var(--u) * 78)); gap: calc(var(--u) * 10); justify-content: center; }
+.pl-tally svg { display: block; width: 100%; }
+.pl-tally p { display: flex; gap: 1em; justify-content: center; margin: calc(var(--u) * 12) 0 0; padding-top: 6px; border-top: 1px solid var(--pen); font-size: 12.5px; color: var(--ink); white-space: nowrap; }
+.pl-tally i { font-style: normal; font-weight: 600; }
+
+/* the foot of the page */
+.pl-foot { background: var(--leaf); border-top: 3px solid var(--pen); margin: 0 18px 18px; height: calc(var(--sill) - 18px); }
+.pl-foot::before { content: ''; position: absolute; inset: 3px 0 auto; border-top: 1px solid var(--pen); }
+[data-plain] .pl-foot { margin: 0; height: var(--sill); }
+.pl-docs { width: calc(var(--u) * 208); bottom: calc(var(--u) * 24) !important; padding-left: 12px; }
+.pl-docs h4 { margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--pen); font-size: max(11px, calc(var(--u) * 12)); font-weight: 600; color: var(--pen); }
+.pl-docs span { position: relative; display: flex; gap: 8px; line-height: calc(var(--u) * 22); color: var(--pen); }
+.pl-docs i { flex: none; width: 1em; font-style: normal; font-size: max(10.5px, calc(var(--u) * 11.5)); }
+.pl-docs b { font-weight: 400; }
+.pl-docs .is-here b { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.pl-docs .is-here i { visibility: hidden; }
+.pl-docs .is-here::before { content: '☞'; position: absolute; right: calc(100% - 9px); font-size: 1.25em; }
+.pl-herb { width: calc(var(--u) * 92); margin-left: 6px; }
+.pl-herb svg { width: 100%; }
+
+.pl-week { height: calc(var(--u) * 116); border: solid var(--pen); border-width: 2px 0; margin-right: 12px; }
+.pl-week > div { display: grid; grid-template-rows: auto 1fr auto; justify-items: center; min-width: 0; color: var(--pen); }
+.pl-week > div + div { border-left: 1px solid var(--pen); }
+.pl-week small { width: 100%; padding: 3px 0; border-bottom: 1px solid var(--pen); text-align: center; }
+.pl-week svg { width: calc(var(--u) * 38); height: 100%; min-height: 0; }
+.pl-week .pl-line { stroke-width: 1.8; }
+.pl-week .pl-line.is-new { stroke-width: 3.4; }
+.pl-week b { padding-bottom: 2px; min-height: 1.35em; }
+
+.pl-clip { position: absolute; left: 34px; top: -21px; z-index: 12; pointer-events: none; }
+[data-world='plate'] :is(.rv-card, .rv-sheet) { border-radius: 0; box-shadow: 0 0 0 1.5px var(--pen); }
+[data-world='plate'] .rv-under { --tilt: 0; translate: calc(var(--i) * 4px) calc(var(--i) * 4px); border-radius: 0; box-shadow: 0 0 0 1px var(--pen); }
+[data-world='plate'] .rv-from { border-bottom-color: var(--pen); }
+[data-world='plate'] .rv-kind { padding-left: 46px; }
+[data-world='plate'] .rv-list { box-shadow: 0 0 0 1.5px var(--pen); }
+
+@media (max-width: 1100px) {
+  .pl-tally { display: none; }
+}

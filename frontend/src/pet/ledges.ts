@@ -119,7 +119,7 @@ function textsInSight(): DOMRect[] {
  */
 export function floorSpots(size: number, tall: number, floor: number): { x: number; w: number }[] {
   // during the review the floor is the window sill: between the things on it
-  const sill = Array.from(document.querySelectorAll<HTMLElement>('.rv :is(.rv-books, .rv-plant, .rv-box, .rv-foot button)'))
+  const sill = Array.from(document.querySelectorAll<HTMLElement>('.rv :is([data-prop], .rv-foot button)'))
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0);
   if (document.querySelector('.rv')) {

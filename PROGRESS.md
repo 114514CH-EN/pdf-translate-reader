@@ -803,6 +803,15 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - 窄窗口：≤ 1180 px 不放卡片盒，改在做完的那张纸上显示这一周；≤ 1060 px 不放书；≤ 700 px 不放盆栽。
 - 测试：`tools/e2e/review.js` 从 27 项加到 45 项。一个数据目录一天最多跑五轮（每天新卡片上限 30 张）。
 
+### M78 九个主题，九处复习的地方 + v1.26.0（2026-12-24）✅
+
+- 起因：不同主题的复习页只是换色。现在每个主题一处地方，都在 `components/review/worlds/`：`index.ts` 是主题到地方的对照表，一处地方 = `World`（`kit.tsx`）：`Back` 背景、`Hold` 挂卡片的东西、`Desk` 前景、`flight` 卡片飞走的样子、`hours` 是否分时段。各自的颜色和动画在同名的 `.css` 里，用 `.rv[data-world=…]` 圈住；共同的位置、尺寸和窄窗口规则在 `scene.css`。
+- 对照：light → `window`，dark → `observatory`（星表在 `stars.ts`，按赤经赤纬投影，按季节选），oled → `deep`，eink → `plate`，mint → `pond`，swiss → `poster`，glass → `mist`，brutal → `stickers`，organic → `garden`。
+- **数字从同一处来**：`stores/review.ts` 的 `play`（做完 / 一共 / 这一轮结束）、`kit.tsx` 的 `useWeek`、`useDocs`、`useStreak`。约定：每张做完的卡片画一个 `.rv-mark`；那一周的格子带 `data-slot`，卡片落在里面的 `data-land` 上；不能被小页挡住的东西带 `data-prop`。加新地方照这个来，测试就能认出来。
+- `useLoop` 改成新元素加入时不打断已经在动的；`launch` 负责把卡片变小、变成别的东西、送到那一天。
+- 实测（1600×900，无显卡的机器）：停在一张卡片上时主线程每秒 0–10 ms，打开约 0.16 秒。显卡的占用没有测过。
+- 测试：`tools/e2e/review.js` 54 项，九个主题各走三张卡片：标记数、那一周的数字、撤销、连续天数、文档、去掉背景。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）

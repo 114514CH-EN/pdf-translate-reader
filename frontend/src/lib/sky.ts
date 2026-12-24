@@ -28,7 +28,7 @@ export const SKIES: [SkyChoice, string][] = [
   ['day', '白天'],
   ['dusk', '傍晚'],
   ['night', '夜里'],
-  ['plain', '不要风景'],
+  ['plain', '不要背景'],
 ];
 
 export function skyChoice(): SkyChoice {
@@ -51,7 +51,7 @@ const dayOfYear = (d: Date) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(
 /** the same number for the whole of a day, another one tomorrow */
 const dice = (d: Date) => ((d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate()) * 2654435761) >>> 0;
 
-export function skyAt(now: Date, choice: SkyChoice = 'auto', dark = false): Sky {
+export function skyAt(now: Date, choice: SkyChoice = 'auto'): Sky {
   const jan = new Date(now.getFullYear(), 0, 1).getTimezoneOffset();
   const jul = new Date(now.getFullYear(), 6, 1).getTimezoneOffset();
   const south = jan < jul;
@@ -68,10 +68,6 @@ export function skyAt(now: Date, choice: SkyChoice = 'auto', dark = false): Sky 
   if (choice !== 'auto' && choice !== 'plain') {
     hour = choice;
     way = { dawn: 0.07, day: 0.2, dusk: 0.93, night: 0.17 }[choice];
-  } else if (dark) {
-    // a dark interface is chosen so that nothing glares
-    if (hour === 'day' || hour === 'dawn') way = 0.17;
-    hour = hour === 'dusk' ? 'dusk' : 'night';
   }
 
   const n = dice(now) % 10;

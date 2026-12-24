@@ -36,6 +36,12 @@ export interface Landing {
   flying: boolean;
 }
 
+export interface Play {
+  done: number;
+  total: number;
+  party: boolean;
+}
+
 interface ReviewState {
   view: ReviewView | null;
   /** null until asked for */
@@ -54,6 +60,8 @@ interface ReviewState {
   landed: Landing[];
   /** the document the card on top is from */
   showing: string | null;
+  /** how far the round is (`party`: over): the places of the review show it (components/review/worlds) */
+  play: Play;
 
   refresh: (more?: number) => Promise<void>;
   openToday: () => Promise<void>;
@@ -68,6 +76,7 @@ interface ReviewState {
   land: (id: number, day: number, flying: boolean) => void;
   unland: (id: number) => void;
   show: (title: string | null) => void;
+  setPlay: (done: number, total: number, party?: boolean) => void;
   close: () => void;
 }
 
@@ -85,6 +94,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   round: 0,
   landed: [],
   showing: null,
+  play: { done: 0, total: 0, party: false },
 
   async refresh(more = 0) {
     try {
@@ -168,12 +178,16 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   unland(id) {
     set((s) => ({ landed: s.landed.filter((x) => x.id !== id) }));
   },
+  setPlay(done, total, party = false) {
+    const p = get().play;
+    if (p.done !== done || p.total !== total || p.party !== party) set({ play: { done, total, party } });
+  },
   show(showing) {
     if (get().showing !== showing) set({ showing });
   },
   close() {
     asked += 1;
-    set({ view: null, writing: false, error: '', cards: [], showing: null });
+    set({ view: null, writing: false, error: '', cards: [], showing: null, play: { done: 0, total: 0, party: false } });
     tellPet('close');
     void get().refresh();
   },

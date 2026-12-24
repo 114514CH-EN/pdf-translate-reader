@@ -54,7 +54,11 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^没能开始识别：(.+)$/, (m) => `Could not start reading: ${EN[m[1]] ?? m[1]}`],
   [/^识字 (\d+\/\d+)$/, (m) => `Reading ${m[1]}`],
   [/^(\d+) 页扫描页，我都看过啦 ✓$/, (m) => `I have read all ${m[1]} scanned pages ✓`],
-  [/^你连续复习了 (\d+) 天，它长到了这么高$/, (m) => `${m[1]} days in a row have made it this tall`],
+  [/^你连续复习了 (\d+) 天(?:，(它长到了这么高|火烧得这么旺|珊瑚长成了这样))?$/, (m) => `${m[1]} days in a row${m[2] ? { 它长到了这么高: ' have made it this tall', 火烧得这么旺: ': that is how high the fire burns', 珊瑚长成了这样: ': that is how the coral has grown' }[m[2]] : ''}`],
+  [/^连续复习一天就多一(?:片花瓣|圈年轮|颗玻璃珠)，已经有 (\d+) (片|圈|颗)了$/, (m) => `One more for every day in a row: ${m[1]} ${{ 片: 'petals', 圈: 'rings', 颗: 'marbles' }[m[2]]} so far`],
+  [/^这一轮做完的 (\d+) 张$/, (m) => `${m[1]} done in this round`],
+  [/^共 (\d+) 张$/, (m) => `of ${m[1]}`],
+  [/^(\d+) 月 (\d+) 日$/, (m) => `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(m[1]) - 1]} ${m[2]}`],
   [/^第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页$/, (m) => `Stopped at page ${m[1]}`],
@@ -208,7 +212,7 @@ export function en(text: string): string | null {
 
 /** What is being read, typed or named by the reader: never translated. */
 const KEEP =
-  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-books, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
+  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-docs span, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
   '.term-input, .home-card-title, .home-now-title, .home-peek-title, .doc-tab-title, .lib-title, .katex, .formula-preview, code, pre, script, style, .pet-bubble';
 const ATTRS = ['title', 'placeholder', 'aria-label'];
 

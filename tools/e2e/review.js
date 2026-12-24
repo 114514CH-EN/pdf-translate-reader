@@ -23,9 +23,9 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
   const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
   const key = async (p, k, ms = 330) => { await p.keyboard.press(k); await p.waitForTimeout(ms); };
   const word = (p) => p.locator('.rv-card .rv-front').innerText();
-  const birds = (p) => p.locator('.rv-bird').count();
+  const birds = (p) => p.locator('.rv-mark').count();
   // the numbers on the box: tomorrow … in a week, later
-  const box = (p) => p.locator('.rv-box [data-slot]').evaluateAll((all) => all.map((e) => Number(e.querySelector('b')?.textContent || 0)));
+  const box = (p) => p.locator('.rv-week [data-slot]').evaluateAll((all) => all.map((e) => Number(e.querySelector('b')?.textContent || 0)));
   const sum = (a) => a.reduce((n, x) => n + x, 0);
 
   let cleanup = async () => undefined;
@@ -79,7 +79,7 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
     const hour = () => p.locator('.rv').getAttribute('data-hour');
     for (const [name, want] of [['夜里', 'night'], ['清晨', 'dawn']]) { await p.locator('.rv-sky .icon-btn').click(); await p.locator('.rv-sky .menu').getByText(name).click(); await p.waitForTimeout(150); check(`outside: ${want}`, await hour() === want, await hour()); }
     await p.locator('.rv-sky .icon-btn').click(); await p.keyboard.press('Escape'); await p.waitForTimeout(150); check('Escape closes the menu only', await p.locator('.rv-sky .menu').count() === 0 && await p.locator('.rv').count() === 1);
-    await p.locator('.rv-sky .icon-btn').click(); await p.locator('.rv-sky .menu').getByText('不要风景').click(); await p.waitForTimeout(150); check('or nothing outside', await p.locator('.sc-view').count() === 0 && await p.locator('.rv-box').isVisible());
+    await p.locator('.rv-sky .icon-btn').click(); await p.locator('.rv-sky .menu').getByText('不要背景').click(); await p.waitForTimeout(150); check('or nothing outside', await p.locator('.sc-view').count() === 0 && await p.locator('.rv-week').isVisible());
     await key(p, 'Escape', 300); await p.click('.review-tab'); await p.locator('.rv-end').waitFor(); check('it is remembered', await p.locator('.sc-view').count() === 0);
     await p.locator('.rv-sky .icon-btn').click(); await p.locator('.rv-sky .menu').getByText('跟着时间').click();
     await p.getByText('看全部卡片').click(); await p.locator('.rv-row').first().waitFor(); const rows = await p.locator('.rv-row').count(); check('all cards are listed', rows >= total, rows);
@@ -108,6 +108,29 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
     await key(p, 'Escape'); await p.locator('.quick-row').getByText('本页自测').click(); await p.locator('.rv-question').waitFor(); check('doing them again calls no model', calls === 0, calls); await key(p, 'Escape');
     await ctx.close(); }
 
+  { // ---- every theme has a place of its own (with invented cards: nothing is written) ----
+    const seen = new Set();
+    for (const theme of ['light', 'dark', 'oled', 'eink', 'mint', 'swiss', 'glass', 'brutal', 'organic']) {
+      const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } }); const p = await ctx.newPage();
+      p.on('pageerror', (e) => errs.push(`${theme}: ${e.message}`)); p.on('console', (m) => { if (/render failed/.test(m.text())) errs.push(`${theme}: ${m.text().slice(0, 200)}`); });
+      const cards = Array.from({ length: 6 }, (_, i) => ({ id: 90_000 + i, kind: 'term', front: `word ${i}`, back: '词', context: `a word ${i} in a line`, doc_id: null, page_no: null, doc_title: 'Notes', state: 'on', next: { 1: 1, 2: 2, 3: 12 } }));
+      await ctx.route('**/api/pet/state', (r) => r.fulfill({ json: { rev: 0, keys: {} } }));
+      await ctx.route('**/api/review/today*', (r) => r.fulfill({ json: { day: '2026-05-01', cards, due: 6, fresh: 0, done: 2, streak: 9, ahead: [2, 3, 4, 5, 6, 7, 8].map((n) => ({ day: `2026-05-0${n}`, n })), learning: 50, prefs: { per_day: 20, new_per_day: 6 } } }));
+      await ctx.route('**/api/review/cards/*/grade*', (r) => r.fulfill({ json: { log_id: 1 } })); await ctx.route('**/api/review/grade*', (r) => r.fulfill({ json: { log_id: 1 } }));
+      await ctx.route('**/api/settings', async (r) => { if (r.request().method() !== 'GET') return r.abort(); const got = await r.fetch(); const j = await got.json(); j.ui = { ...j.ui, theme }; return r.fulfill({ json: j }); });
+      await p.addInitScript((doc) => localStorage.setItem('pdftr.openTabs', JSON.stringify([doc])), DOC);
+      await p.goto(B + '/'); await p.waitForTimeout(1800); await p.click('.review-tab'); await p.locator('.rv-card').waitFor(); await p.waitForTimeout(700);
+      const world = await p.locator('.rv').getAttribute('data-world'); const isNew = !seen.has(world); seen.add(world);
+      const box0 = await box(p); const none = await birds(p);
+      for (let i = 0; i < 3; i++) { await key(p, 'Space', 120); await key(p, '3', 1250); }
+      const three = await birds(p); const box1 = await box(p); await shot(p, `place-${theme}`);
+      await p.keyboard.press('Control+z'); await p.waitForTimeout(400); const two = await birds(p); const box2 = await box(p);
+      const streakSays = await p.locator('.rv-days').getAttribute('title'); const here = await p.locator('.rv-docs .is-here').count();
+      await p.locator('.rv-sky .icon-btn').click(); await p.locator('.rv-sky .menu').getByText('不要背景').click(); await p.waitForTimeout(200); const plain = await p.locator('.rv > .sc').count() === 0 && await p.locator('.rv-card').isVisible();
+      check(`${theme}: ${world}`, isNew && none === 0 && three === 3 && two === 2 && box0.length === 8 && box0[7] === 50 - 6 - 35 && box1[7] === box0[7] + 3 && box2[7] === box0[7] + 2 && /9/.test(streakSays) && here === 1 && plain, { isNew, none, three, two, box0, box1, box2, streakSays, here, plain });
+      await ctx.close();
+    } }
+
   { // ---- the pet ----
     const looks = JSON.stringify({ kind: 'builtin', url: '/pet/page.svg', size: 110, faces: 'front', poses: {}, tint: 'white' });
     const { ctx, p } = await open('/pet', { 'pdftr.pet.appearance': looks, 'pdftr.pet.album': JSON.stringify({ hello: '2020-01-01', dress: false }), 'pdftr.pet.climb': 'on' });
@@ -119,7 +142,7 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
       check('it stands on the stack', Math.abs(pet.y + pet.height - deck.y) < 16 && pet.x > deck.x && pet.x < deck.x + deck.width, [pet, deck]); await shot(p, 'pet');
     } else console.log('--  no card left for the pet to stand on');
     await p.getByRole('tab', { name: '全部卡片' }).click(); await p.waitForTimeout(5200);
-    const over = await p.evaluate(() => { const a = document.querySelector('.pet').getBoundingClientRect(); return ['.rv-box', '.rv-books', '.rv-plant'].filter((s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > a.width * 0.2 && a.bottom > b.top; }); });
+    const over = await p.evaluate(() => { const a = document.querySelector('.pet').getBoundingClientRect(); return [...document.querySelectorAll('.rv [data-prop]')].map((e) => e.className).filter((s) => { const b = document.getElementsByClassName(s)[0].getBoundingClientRect(); return b.width && Math.min(a.right, b.right) - Math.max(a.left, b.left) > a.width * 0.2 && a.bottom > b.top; }); });
     check('with nothing to stand on it keeps off the things on the sill', !over.length, over); await shot(p, 'pet-all');
     await key(p, 'Escape', 1500); check('and comes down again', await p.locator('.rv').count() === 0 && (await p.locator('.pet').boundingBox()).y > 500);
     await ctx.close();

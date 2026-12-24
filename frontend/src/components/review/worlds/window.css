@@ -1,0 +1,169 @@
+/* 默认亮色: the window seat. What is near has the ink outline of the pet; what is far has none. */
+.rv[data-world='window'] {
+  --ink: #16283a;
+  --ink-dim: rgb(22 40 58 / 0.74);
+  --line: #3a4150;
+  --shade: #14235a;
+  --sky-1: #4f9fd8;
+  --sky-2: #a3d2ee;
+  --sky-3: #eaf4f3;
+  --dark: 0%; /* how much of the night lies on things */
+  --dim: 0;
+  --wood: #d6a873;
+  --glow: #fff3c4;
+}
+.rv[data-world='window'][data-hour='dawn'] { --sky-1: #7ba6d6; --sky-2: #c9cfe4; --sky-3: #fcd9bd; --dark: 12%; --shade: #4d5a86; --glow: #ffd9a8; }
+.rv[data-world='window'][data-hour='dusk'] { --sky-1: #33437f; --sky-2: #a7698f; --sky-3: #fbb76d; --dark: 36%; --dim: 0.24; --shade: #43265c; --ink: #fff; --ink-dim: rgb(255 255 255 / 0.82); --glow: #ffd083; }
+.rv[data-world='window'][data-hour='night'] { --sky-1: #0b1430; --sky-2: #1b2e5b; --sky-3: #43629e; --dark: 64%; --dim: 0.5; --ink: #f2f5fb; --ink-dim: rgb(236 241 250 / 0.76); --glow: #ffd98a; }
+.rv[data-world='window'][data-season='spring'] { --s1: #a9d3a4; --s2: #86c482; --s3: #5fab69; --leaf: #f3b3c3; --roof: #8d4b43; --peak: #8fb0cc; }
+.rv[data-world='window'][data-season='summer'] { --s1: #97c79d; --s2: #62ae77; --s3: #3b8d5e; --leaf: #2f7f52; --roof: #8d4b43; --peak: #84aac6; }
+.rv[data-world='window'][data-season='autumn'] { --s1: #dcc07f; --s2: #d29a4e; --s3: #b06f3d; --leaf: #d0692f; --roof: #70463f; --peak: #a3a9bd; }
+.rv[data-world='window'][data-season='winter'] { --s1: #cbdbea; --s2: #e2edf6; --s3: #f7fafd; --leaf: #37705f; --roof: #f4f8fc; --peak: #a9c1dc; }
+
+[data-world='window'] .sc { background: linear-gradient(var(--sky-1), var(--sky-2) 44%, var(--sky-3) 68%); }
+.wi-sun-0 { stop-color: var(--glow); stop-opacity: 0.95; }
+.wi-sun-1 { stop-color: var(--glow); stop-opacity: 0.42; }
+.wi-sun-2 { stop-color: var(--glow); stop-opacity: 0; }
+.wi-disc { fill: color-mix(in srgb, var(--glow), #ffcf58 46%); }
+.wi-peak > path:first-child { fill: color-mix(in srgb, color-mix(in srgb, var(--peak) 66%, var(--sky-2)), var(--shade) calc(var(--dark) * 0.6)); }
+.wi-peak.is-back > path:first-child { fill: color-mix(in srgb, color-mix(in srgb, var(--peak) 34%, var(--sky-2)), var(--shade) calc(var(--dark) * 0.42)); }
+.wi-peak-shade { fill: var(--shade); opacity: 0.1; }
+.wi-peak-cap { fill: #fff; opacity: calc(0.6 - var(--dim) * 0.62); }
+.rv[data-season='winter'] .wi-peak-cap { opacity: calc(0.92 - var(--dim) * 0.9); }
+.wi-haze { opacity: calc(0.5 - var(--dim) * 0.72); }
+.wi-far-0 { stop-color: color-mix(in srgb, color-mix(in srgb, var(--s1) 46%, var(--sky-2)), var(--shade) calc(var(--dark) * 0.66)); }
+.wi-far-1 { stop-color: color-mix(in srgb, color-mix(in srgb, var(--s1) 74%, var(--sky-3)), var(--shade) calc(var(--dark) * 0.78)); }
+.wi-mid-0 { stop-color: color-mix(in srgb, color-mix(in srgb, var(--s2) 78%, #fff), var(--shade) calc(var(--dark) * 0.84)); }
+.wi-mid-1 { stop-color: color-mix(in srgb, var(--s2), var(--shade) calc(8% + var(--dark) * 0.9)); }
+.wi-near-0 { stop-color: color-mix(in srgb, color-mix(in srgb, var(--s3) 86%, #fff), var(--shade) calc(var(--dark) * 0.94)); }
+.wi-near-1 { stop-color: color-mix(in srgb, var(--s3), var(--shade) calc(14% + var(--dark))); }
+.wi-hill { filter: drop-shadow(0 -2px 6px rgb(15 30 60 / 0.16)); }
+.wi-firs { fill: color-mix(in srgb, color-mix(in srgb, var(--s1) 52%, #3f6f6d), var(--shade) calc(var(--dark) * 0.9)); opacity: 0.75; }
+.rv[data-season='winter'] .wi-firs { fill: color-mix(in srgb, #8fb0bd, var(--shade) var(--dark)); }
+.wi-field path { fill: none; stroke: color-mix(in srgb, var(--s2), var(--shade) 40%); stroke-width: 1.6; opacity: 0.24; }
+.wi-river-bank { fill: color-mix(in srgb, var(--s2), var(--shade) calc(20% + var(--dark) * 0.8)); opacity: 0.5; }
+.wi-river { fill: color-mix(in srgb, var(--sky-2) 62%, var(--sky-3)); }
+.wi-path { fill: color-mix(in srgb, color-mix(in srgb, #e8d3ab 76%, var(--s3)), var(--shade) calc(var(--dark) * 0.9)); }
+.rv[data-season='winter'] .wi-path { fill: color-mix(in srgb, #dfe8f2, var(--shade) var(--dark)); }
+.wi-tuft { fill: none; stroke: color-mix(in srgb, var(--s3), var(--shade) calc(26% + var(--dark) * 0.8)); stroke-width: 1.7; stroke-linecap: round; opacity: 0.6; }
+.rv[data-season='winter'] .wi-tuft { opacity: 0.22; }
+.wi-fence path { fill: none; stroke: #8d6b4d; stroke-width: 2.6; stroke-linecap: round; }
+.wi-dim, .wi-train { filter: brightness(calc(1 - var(--dim))); }
+.wi-roof { fill: var(--roof); }
+.wi-leaf { fill: var(--leaf); }
+.wi-win rect { fill: #6d7f96; }
+.wi-win path { fill: none; stroke: #fff; stroke-opacity: 0.75; stroke-width: 1.3; }
+.rv[data-hour='dusk'] .wi-win rect { fill: #4b4a68; }
+.rv[data-hour='night'] .wi-win rect { fill: #1c2643; }
+.rv[data-hour='dusk'] .wi-win path, .rv[data-hour='night'] .wi-win path { stroke: #14182c; stroke-opacity: 0.5; }
+.rv .wi-win.is-lit rect { fill: #ffd76e; filter: drop-shadow(0 0 5px #ffb52e); }
+.wi-face { fill: #fffdf4; }
+.rv[data-hour='night'] .wi-face, .rv[data-hour='dusk'] .wi-face { fill: #fff0bf; filter: drop-shadow(0 0 7px #ffc75a); }
+.wi-lamp-glass { fill: #dfe7ee; }
+.wi-lamp.is-on .wi-lamp-glass { fill: #ffe6a0; }
+.wi-carriage { fill: #47597a; }
+.rv[data-hour='dusk'] .wi-carriage, .rv[data-hour='night'] .wi-carriage { fill: #ffe9a8; }
+.sc-smoke { border-radius: 50%; background: #fff; opacity: 0; }
+.sc-hand { stroke: #2a3140; stroke-linecap: round; fill: none; }
+.wi-blink { animation: wi-blink 5.4s ease-in-out infinite; }
+@keyframes wi-blink { 50% { opacity: 0.2; } }
+.sc-cloud { display: block; overflow: visible; fill: #fff; opacity: 0.92; animation: sc-drift 260s ease-in-out infinite alternate; }
+.rv[data-hour='dawn'] .sc-cloud { fill: #fff0ea; }
+.rv[data-hour='dusk'] .sc-cloud { fill: #f3b5a4; opacity: 0.6; }
+.rv[data-hour='night'] .sc-cloud { fill: #6e83b3; opacity: 0.28; }
+@keyframes sc-drift { from { transform: translateX(-70px); } to { transform: translateX(240px); } }
+
+/* the window itself */
+.wi-frame {
+  position: absolute;
+  inset: 0 0 var(--sill);
+  --paint: color-mix(in srgb, #f7f2e8, #1b2242 calc(var(--dark) * 0.86));
+  border: solid var(--paint);
+  border-width: 0 14px;
+  box-shadow: inset 5px 0 9px -4px rgb(15 25 50 / 0.4), inset -5px 0 9px -4px rgb(15 25 50 / 0.4);
+}
+.wi-frame::before, .wi-frame::after { content: ''; position: absolute; inset: 0 auto 0 -14px; width: 14px; background: linear-gradient(90deg, rgb(20 30 60 / 0.2), transparent 30% 70%, rgb(255 255 255 / 0.5) 82%, rgb(20 30 60 / 0.24)); }
+.wi-frame::after { inset: 0 -14px 0 auto; scale: -1 1; }
+
+/* ---------- the sill ---------- */
+.wi-sill {
+  --top: color-mix(in srgb, var(--wood), #2a1710 calc(var(--dark) * 0.86));
+  background:
+    radial-gradient(ellipse 46% 130% at 50% 0, rgb(255 214 140 / var(--lamp, 0)), transparent 72%),
+    linear-gradient(rgb(255 255 255 / 0.42) 0 1.5px, transparent 1.5px calc(100% - var(--u) * 26), rgb(50 25 5 / 0.24)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='700' height='170'%3E%3Cfilter id='f' x='0' y='0' width='1' height='1'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.006 .19' numOctaves='4' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .17 0 0 0 0 .06 0 0 0 1.2 -.52'/%3E%3C/filter%3E%3Crect width='700' height='170' filter='url(%23f)'/%3E%3C/svg%3E") 0 0 / calc(var(--u) * 700) 100%,
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--u) * 348), rgb(50 25 5 / 0.32) calc(var(--u) * 348) calc(var(--u) * 350)),
+    var(--top);
+  box-shadow: 0 -6px 18px rgb(15 25 50 / 0.24);
+}
+.rv[data-world='window'][data-hour='night'] { --lamp: 0.34; }
+.rv[data-world='window'][data-hour='dusk'] { --lamp: 0.24; }
+[data-world='window'] .rv-props > *::after { content: ''; position: absolute; inset: auto -4% calc(var(--u) * -5) -2%; height: calc(var(--u) * 11); border-radius: 50%; background: rgb(35 20 5 / 0.34); filter: blur(5px); z-index: -1; }
+.rv[data-hour='night'] .wi-books, .rv[data-hour='night'] .wi-box { filter: brightness(0.86); }
+
+.wi-books { display: flex; flex-direction: column-reverse; }
+.wi-books span {
+  position: relative;
+  display: block;
+  width: calc(var(--u) * var(--w));
+  height: calc(var(--u) * 30);
+  margin-left: calc(var(--u) * var(--x));
+  margin-top: -2px;
+  border: 2px solid var(--line);
+  border-radius: 5px 2px 2px 5px;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.3) 0 12%, transparent 34% 62%, rgb(0 0 0 / 0.24)),
+    linear-gradient(90deg, rgb(0 0 0 / 0.2) 0 5%, transparent 7% 9%, rgb(255 236 180 / 0.72) 9% 10%, transparent 10% 11.2%, rgb(255 236 180 / 0.72) 11.2% 11.8%, transparent 11.8% 89%, rgb(255 236 180 / 0.72) 89% 89.6%, transparent 89.6% 90.8%, rgb(255 236 180 / 0.72) 90.8% 91.8%, transparent 91.8%),
+    var(--c);
+}
+.wi-books b { display: block; margin: 0 14% 0 15%; color: #fff; line-height: calc(var(--u) * 30 - 4px); text-shadow: 0 1px 1px rgb(0 0 0 / 0.28); }
+/* the bookmark of the one the card on top is from */
+.wi-books span::before { content: ''; position: absolute; right: 14%; top: calc(100% - 3px); width: calc(var(--u) * 11); height: 0; background: linear-gradient(90deg, #f0564a 40%, #cf392f 60%); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); transition: height 0.35s cubic-bezier(0.3, 1.5, 0.6, 1); z-index: 2; }
+.wi-books span.is-here::before { height: calc(var(--u) * 25); }
+
+.wi-plant svg { width: 100%; height: auto; }
+.wi-sway { position: absolute; inset: 0; transform-origin: 50% 70%; animation: wi-breeze 7s ease-in-out infinite; }
+@keyframes wi-breeze { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.8deg); } }
+
+/* ---------- the box ---------- */
+.wi-box { padding: 0 6px; }
+.wi-box-back { position: absolute; inset: calc(var(--u) * 34) 0 0; border: 2.5px solid var(--line); border-radius: 5px; background: linear-gradient(#173f35, #22584a 40%); }
+.wi-slot { position: relative; min-width: 0; }
+.wi-slot + .wi-slot::before { content: ''; position: absolute; left: -1px; top: calc(var(--u) * 40); bottom: 4px; width: 2px; background: #12332b; z-index: 1; }
+.wi-slot-cards { position: absolute; inset: 0 4px calc(var(--u) * 48); }
+.wi-slot-cards i { position: absolute; inset: auto 0 0; height: calc(var(--u) * 62); translate: calc((var(--k) - 4) * 0.4px) calc(var(--k) * var(--u) * -3.2 + var(--u) * 24); border: 1.6px solid var(--line); border-radius: 2px 5px 2px 2px; background: linear-gradient(#fffefa 0 7px, #ea8d84 7px 8.5px, #fffefa 8.5px); z-index: calc(20 - var(--k)); }
+.wi-slot-cards i:nth-child(3n) { background: linear-gradient(#fdf3d9 0 7px, #ea8d84 7px 8.5px, #fdf3d9 8.5px); }
+.wi-slot-cards i.is-new { animation: wi-drop-in 0.34s cubic-bezier(0.3, 1.7, 0.6, 1); }
+@keyframes wi-drop-in { from { transform: translateY(-15px); } }
+.wi-slot-label { position: absolute; inset: auto -1px 2.5px; height: calc(var(--u) * 58); display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(#3b8a75, #2f7663 22%, #2a6a59); color: #fff; z-index: 30; }
+.wi-slot-label small { padding: 1px 0; width: calc(100% - 8px); border-radius: 2px; background: #fbf7ea; box-shadow: 0 0 0 1.5px #b98a3e; color: #2b3a35; text-align: center; }
+.wi-slot-label b { height: 1.35em; margin-top: 3px; }
+
+/* ---------- the line, the clip and the birds ---------- */
+.rv-wire { position: absolute; left: 50%; top: 0; translate: -50% 0; height: 0; z-index: 12; pointer-events: none; }
+.rv-string { position: absolute; left: 0; top: -85px; display: block; overflow: visible; }
+.rv-string path { fill: none; stroke: #fbf3e2; stroke-width: 3; filter: drop-shadow(0 1.5px 0.5px rgb(20 30 55 / 0.55)); }
+.rv-string .rv-string-twist { stroke: #b79d74; stroke-width: 1.4; stroke-dasharray: 3 5; filter: none; }
+.rv[data-plain] .rv-string path { stroke: var(--text-faint); filter: none; }
+.rv-clip { position: absolute; left: 50%; top: -27px; translate: -50% 0; filter: drop-shadow(0 2px 2px rgb(15 25 45 / 0.3)); }
+.rv-bird { position: absolute; width: 36px; height: 32px; translate: -50% calc(-100% + 2px); pointer-events: auto; cursor: pointer; }
+.rv-bird svg { display: block; overflow: visible; }
+.rv-bird-asleep { display: none; }
+.rv-bird svg { transform-origin: 50% 100%; animation: rv-perk 23s ease-in-out infinite; animation-delay: calc(var(--late) * -1); }
+.rv-bird-wing { transform-box: fill-box; transform-origin: 20% 20%; }
+@keyframes rv-perk { 0%, 30%, 36%, 81%, 87%, 100% { transform: none; } 32% { transform: translateY(-2.5px) rotate(-5deg); } 34% { transform: rotate(3deg); } 83% { transform: rotate(-6deg); } 85% { transform: rotate(-4deg); } }
+.rv-bird.is-fresh { animation: rv-land 0.95s cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
+.rv-bird.is-fresh .rv-bird-wing, .rv-bird.is-away .rv-bird-wing { animation: rv-flap 0.13s linear 7 alternate; }
+@keyframes rv-land { from { transform: translate(calc(var(--from) * 300px), -210px); } 72% { transform: translate(calc(var(--from) * 14px), -20px); } 88% { transform: translateY(2.5px); } }
+@keyframes rv-flap { to { transform: scaleY(-1.5) rotate(-16deg); } }
+.rv-bird.is-away { animation: rv-off 2.6s ease-in-out; }
+.rv-bird.is-away .rv-bird-wing { animation-iteration-count: 20; }
+@keyframes rv-off { 34%, 60% { transform: translate(calc(var(--from) * 380px), -290px); } 92% { transform: translate(calc(var(--from) * 8px), -12px); } }
+.rv-bird.is-party { animation: rv-party 1.5s ease-in-out var(--turn) backwards; }
+.rv-bird.is-party .rv-bird-wing { animation: rv-flap 0.13s linear var(--turn) 11 alternate; }
+@keyframes rv-party { 40% { transform: translate(calc(var(--from) * -26px), -74px); } 70% { transform: translate(calc(var(--from) * 18px), -46px); } }
+/* at night they have their heads down */
+.rv[data-hour='night'] .rv-bird-eye { display: none; }
+.rv[data-hour='night'] .rv-bird-asleep { display: block; }
+.rv[data-hour='night'] .rv-bird svg { animation: rv-breathe 21s ease-in-out infinite; animation-delay: calc(var(--late) * -1); }
+@keyframes rv-breathe { 0%, 20%, 40%, 60%, 80%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: scale(1.035, 0.965); } }

@@ -1,0 +1,60 @@
+/* 默认暗色: a night at the observatory */
+.rv[data-world='observatory'] { --ink: #eef2fc; --ink-dim: rgb(226 233 250 / 0.72); }
+[data-world='observatory'] .sc { background: linear-gradient(#070b1d, #101a3b 38%, #22346a 64%, #40578f 80%); }
+.ob-rift { filter: blur(16px); }
+.ob-blink { animation: ob-blink 6.2s ease-in-out infinite; }
+@keyframes ob-blink { 50% { opacity: 0.15; } }
+.ob-meteor { height: 3px !important; border-radius: 3px; background: linear-gradient(90deg, #fff, rgb(160 195 255 / 0.5) 30%, transparent); transform-origin: 0 50%; opacity: 0; scale: -1 1; }
+.ob-shower .ob-meteor { animation: ob-shoot 0.95s ease-in both; }
+@keyframes ob-shoot { 0% { transform: translate(0, 0) rotate(-28deg) scaleX(0.2); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(calc(var(--u) * 330), calc(var(--u) * 176)) rotate(-28deg); opacity: 0; } }
+
+.ob-dim { fill: #a9bdf0; opacity: 0.36; }
+.ob-figure line { stroke: #9fc0ff; stroke-width: 1.3; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset 0.7s ease-out 0.25s, opacity 0.2s 0.25s; }
+.ob-figure line.is-lit { stroke-dashoffset: 0; opacity: 0.55; }
+.ob-name { fill: #cfe0ff; font-size: 15px; letter-spacing: 0.14em; text-anchor: middle; opacity: 0; transition: opacity 0.8s 0.7s; }
+.is-whole .ob-name { opacity: 0.86; }
+.is-whole line.is-lit { opacity: 0.8; }
+.ob-star.is-fresh { animation: ob-kindle 1.1s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes ob-kindle { 0% { transform: scale(0); opacity: 0; } 36% { transform: scale(2.5); opacity: 1; } 100% { transform: none; } }
+
+/* what holds the cards */
+.ob-rod { position: absolute; inset: -9px -12px auto; height: 13px; z-index: 12; pointer-events: none; }
+.ob-rod i { position: absolute; inset: 0; border-radius: 7px; background: linear-gradient(#f0d69c, #b98f4c 45%, #7c5a28); box-shadow: 0 4px 8px rgb(0 0 0 / 0.45); }
+.ob-rod i::before, .ob-rod i::after { content: ''; position: absolute; top: -3px; left: -8px; width: 19px; height: 19px; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff0cb, #c69a53 48%, #6f4f22); }
+.ob-rod i::after { left: auto; right: -8px; }
+.ob-rod svg { position: absolute; inset: auto 0 9px; width: 100%; height: 54px; overflow: visible; }
+.ob-rod::before { content: ''; position: absolute; left: 50%; top: -56px; width: 11px; height: 11px; translate: -50% 0; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff0cb, #c69a53 50%, #6f4f22); }
+[data-world='observatory'] :is(.rv-card, .rv-sheet) { transform-origin: 50% -56px; border-radius: 2px; }
+[data-world='observatory'] .rv-under { --tilt: 0; translate: calc((var(--i) - 0.5) * 2.4px) calc(var(--i) * 4px); border-radius: 2px; }
+
+.ob-ground { pointer-events: none; }
+[data-plain] .ob-ground { opacity: 0.9; }
+
+/* the signpost */
+.ob-post { display: flex; flex-direction: column; gap: calc(var(--u) * 3.5); width: calc(var(--u) * 206); padding-bottom: calc(var(--u) * 14); }
+.ob-post::before { content: ''; position: absolute; left: 46%; bottom: calc(var(--u) * -8); width: calc(var(--u) * 13); height: calc(100% + var(--u) * 16); border-radius: 3px 3px 0 0; background: linear-gradient(90deg, #6d5542, #4a3829 60%, #35281d); z-index: -1; }
+.ob-post span { position: relative; height: calc(var(--u) * 27); padding: 0 calc(var(--u) * 20) 0 calc(var(--u) * 12); background: linear-gradient(#8a6b50, #6d523c 55%, #59422f); clip-path: polygon(0 0, 92% 0, 100% 50%, 92% 100%, 0 100%, 1.5% 50%); }
+.ob-post span.is-left { margin-left: calc(var(--u) * -6); margin-right: calc(var(--u) * 6); padding: 0 calc(var(--u) * 12) 0 calc(var(--u) * 20); clip-path: polygon(8% 0, 100% 0, 98.500% 50%, 100% 100%, 8% 100%, 0 50%); }
+.ob-post b { display: block; color: #e9dccb; line-height: calc(var(--u) * 27); }
+.ob-post .is-here { background: linear-gradient(#ffd995, #eab25f 60%, #cf9445); }
+.ob-post .is-here b { color: #33210e; }
+
+/* the fire */
+.ob-fire { height: calc(var(--u) * 150); }
+.ob-fire-glow { position: absolute; left: 50%; bottom: calc(var(--u) * -30); width: calc(var(--u) * 420); height: calc(var(--u) * 260); translate: -50% 0; background: radial-gradient(ellipse at 50% 78%, rgb(255 160 70 / 0.42), rgb(255 130 50 / 0.12) 42%, transparent 70%); z-index: -1; }
+.ob-flames { position: absolute; inset: auto 0 calc(var(--u) * 12); height: calc(var(--u) * 106); transform-origin: 50% 100%; }
+.ob-flame { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 100%; }
+.ob-logs { position: absolute; left: -6%; bottom: calc(var(--u) * -4); width: 112%; }
+.ob-sparks i { position: absolute; bottom: calc(var(--u) * 60); width: 3px; height: 3px; border-radius: 50%; background: #ffd07a; opacity: 0; }
+
+/* the dial with the moons */
+.ob-moons { padding: calc(var(--u) * 13) calc(var(--u) * 12) calc(var(--u) * 9); height: calc(var(--u) * 118); border-radius: calc(var(--u) * 18); background: radial-gradient(ellipse 90% 130% at 50% -20%, #2c3c70, #131c3a 62%); box-shadow: 0 0 0 2px #7c5a28, 0 0 0 4px #d9b46c, 0 0 0 5.5px #7c5a28, 0 10px 22px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.12); }
+.ob-moons::before { content: ''; position: absolute; inset: calc(var(--u) * 54) calc(var(--u) * 16) auto; height: 1px; background: repeating-linear-gradient(90deg, rgb(217 180 108 / 0.6) 0 2px, transparent 2px 8px); z-index: -1; }
+.ob-moons > div { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 0; color: #b7c4e6; }
+.ob-moons svg { width: calc(var(--u) * 37); height: calc(var(--u) * 37); }
+.ob-moon-dark { fill: #223058; stroke: rgb(217 180 108 / 0.5); stroke-width: 1; }
+.ob-moon-lit { fill: #8c97b8; }
+.is-some .ob-moon-lit { fill: #fff3cf; filter: drop-shadow(0 0 4px rgb(255 226 150 / 0.6)); }
+.ob-moons b { min-height: 1.35em; color: #fff3cf; }
+.ob-moons svg.is-new { animation: ob-receive 0.6s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes ob-receive { 0% { scale: 1.5; filter: brightness(2.4); } }

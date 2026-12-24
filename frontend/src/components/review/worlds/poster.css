@@ -1,0 +1,62 @@
+/* 瑞士现代主义: a poster */
+.rv[data-world='poster'] { --ink: #000; --ink-dim: #4d4d4d; --red: #e4002b; --rule: #000; background: #fff; font-feature-settings: 'tnum', 'ss01'; }
+[data-world='poster'] .sc { background: #fff; }
+.ps-grid { position: absolute; inset: 0 calc(50% - var(--u) * 700); background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.13) 0 1px, transparent 1px calc(100% / 12)); border-right: 1px solid rgb(0 0 0 / 0.13); }
+.ps-when { position: absolute; left: calc(50% - min(50% - 26px, var(--u) * 700)); top: calc(var(--u) * 92); display: grid; font-size: calc(var(--u) * 21); font-weight: 700; line-height: 1.24; letter-spacing: -0.01em; color: #000; }
+.ps-when span { font-weight: 400; }
+.ps-number { position: absolute; left: calc(50% - min(50% - 6px, var(--u) * 722)); bottom: calc(var(--sill) + var(--u) * 30); color: var(--red); font-size: calc(var(--u) * 640); font-weight: 800; line-height: 0.727; letter-spacing: -0.075em; animation: ps-in 0.42s cubic-bezier(0.7, 0, 0.2, 1); }
+.ps-number b { display: block; height: 0.727em; margin-top: 0; font-weight: inherit; translate: 0 0; }
+.ps-number[data-long='2'] { font-size: calc(var(--u) * 430); }
+.ps-number[data-long='3'] { font-size: calc(var(--u) * 300); }
+@keyframes ps-in { from { clip-path: inset(100% 0 0); translate: 0 calc(var(--u) * 50); } to { clip-path: inset(-20% -20% -20% -20%); } }
+.ps-of { position: absolute; right: calc(50% - min(50% - 26px, var(--u) * 700)); top: calc(var(--u) * 92); width: calc(var(--u) * 322); font-size: calc(var(--u) * 21); font-weight: 700; line-height: 1.24; color: #000; }
+.ps-forms { position: absolute; right: calc(50% - min(50% - 26px, var(--u) * 700)); bottom: calc(var(--sill) + var(--u) * 30); display: grid; grid-template-columns: repeat(var(--cols), 1fr); width: calc(var(--u) * 322); border: solid #000; border-width: 0 0 1px 1px; }
+.ps-forms { max-height: calc(var(--u) * 560); aspect-ratio: var(--cols) / var(--rows); }
+.ps-forms span { position: relative; aspect-ratio: 1; border: solid #000; border-width: 1px 1px 0 0; }
+.ps-forms .is-none { background: linear-gradient(to top right, transparent calc(50% - 0.5px), #000 calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.ps-forms svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; fill: #000; }
+.ps-forms svg.is-red { fill: var(--red); }
+.ps-forms svg.is-fresh { animation: ps-turn 0.5s cubic-bezier(0.7, 0, 0.2, 1); }
+.ps-forms.is-party svg { animation: ps-round 0.7s cubic-bezier(0.7, 0, 0.2, 1) var(--turn); }
+@keyframes ps-turn { from { transform: rotate(-90deg) scale(0); } }
+@keyframes ps-round { to { transform: rotate(90deg); } }
+
+/* the foot */
+.ps-floor { background: #fff; border-top: calc(var(--u) * 9) solid #000; }
+[data-world='poster'] .rv-props > * { bottom: calc(var(--u) * 24); }
+.ps-docs { width: calc(var(--u) * 196); border-top: 1px solid #000; }
+.ps-docs span { display: flex; align-items: center; height: calc(var(--u) * 28); border-bottom: 1px solid #000; }
+.ps-docs i { flex: none; width: calc(var(--u) * 28); font-style: normal; font-size: max(10.5px, calc(var(--u) * 12)); font-weight: 700; }
+.ps-docs .is-here { background: var(--red); color: #fff; }
+.ps-docs .is-here i { padding-left: calc(var(--u) * 7); }
+.ps-days { display: flex; flex-direction: column; width: auto; margin-left: calc(var(--u) * 4); color: #000; }
+.ps-days b { font-size: calc(var(--u) * 124); font-weight: 800; line-height: 0.76; letter-spacing: -0.06em; }
+.ps-days span { margin-top: calc(var(--u) * 12); font-size: max(11px, calc(var(--u) * 12.5)); font-weight: 700; }
+.ps-week { height: calc(var(--u) * 113); border-top: 1px solid #000; }
+.ps-week > div { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: 0 0 0 5px; border-left: 1px solid #000; }
+.ps-week b { font-size: max(14px, calc(var(--u) * 19)); font-weight: 800; letter-spacing: -0.03em; line-height: 1.3; }
+.ps-week i { display: block; width: calc(100% - 5px); background: #000; transition: height 0.35s cubic-bezier(0.7, 0, 0.2, 1); }
+.ps-week i.is-new { background: var(--red); }
+.ps-week small { padding-top: 4px; font-weight: 700; line-height: 1.2; }
+
+/* the card */
+[data-world='poster'] :is(.rv-card, .rv-sheet) { border-radius: 0; border-top: 8px solid #000; box-shadow: 0 0 0 1px #000; animation: ps-place 0.34s cubic-bezier(0.7, 0, 0.2, 1); }
+@keyframes ps-place { from { transform: translateX(18px); } }
+[data-world='poster'] .rv-under { --tilt: 0; translate: calc(var(--i) * 6px) calc(var(--i) * 6px); border-radius: 0; background: #fff; box-shadow: 0 0 0 1px #000; }
+[data-world='poster'] .rv-from { border-bottom: 1px solid #000; }
+[data-world='poster'] .rv-word { letter-spacing: -0.03em; font-weight: 800; }
+[data-world='poster'] .rv-grades { gap: 0; }
+[data-world='poster'] .rv-grades button { box-shadow: 0 0 0 1px #000; }
+[data-world='poster'] :is(.rv-go, .rv-grades button, .rv-undo, .rv-say) { border-radius: 0; }
+[data-world='poster'] .rv-go { box-shadow: none; }
+[data-world='poster'] .rv-ghost-card { border-radius: 0; background: #000; box-shadow: none; }
+[data-world='poster'] :is(.rv-all-bar, .rv-list, .rv-prefs) { border-radius: 0; box-shadow: 0 0 0 1px #000; }
+.ps-crop { position: absolute; inset: 0; pointer-events: none; }
+.ps-crop i { position: absolute; width: 26px; height: 26px; --m: linear-gradient(#000, #000); background: var(--m) 0 calc(100%) / 16px 1px no-repeat, var(--m) 100% 0 / 1px 16px no-repeat; left: -26px; top: -26px; }
+.ps-crop i:nth-child(2) { left: auto; right: -26px; scale: -1 1; }
+.ps-crop i:nth-child(3) { top: auto; bottom: -26px; scale: 1 -1; }
+.ps-crop i:nth-child(4) { inset: auto -26px -26px auto; scale: -1; }
+[data-plain] .ps-floor { background: var(--panel); }
+@media (max-width: 980px) {
+  .ps-forms, .ps-of { display: none; }
+}

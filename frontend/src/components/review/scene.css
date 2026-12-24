@@ -1,197 +1,60 @@
-/* 复习: a window seat. Outside it is the time and the season it really is; across the window runs
-   a line with the cards on it; on the sill stand the books the cards are from, a plant that grows
-   with every day in a row, and the box the cards go back into.
-
-   Everything on the sill is measured in --u, one unit of the 1600 × 900 picture, so that it keeps
-   its place in front of the view at any size of the window. What is near has the ink outline of
-   the pet; what is far away has none. */
+/* 复习: what the places (worlds/) have in common. One unit of the 1600 × 900 pictures is --u, so
+   that what stands on the desk keeps its place in front of the view at any size of the window. */
 .rv {
   --u: max(calc(100vw / 1600), calc(100vh / 900));
   --sill: calc(var(--u) * 170);
-  --ink: #16283a;
-  --ink-dim: rgb(22 40 58 / 0.74);
-  --line: #3a4150;
-  --shade: #14235a;
-  --sky-1: #5fa9dc;
-  --sky-2: #a9d5ee;
-  --sky-3: #e3f1f4;
-  --dark: 0%; /* how much of the night lies on things */
-  --wood: #d9ae7d;
+  --ink: var(--text);
+  --ink-dim: var(--text-dim);
 }
-.rv[data-hour='dawn'] { --sky-1: #7fa9d6; --sky-2: #c5cfe3; --sky-3: #fbd6bd; --dark: 12%; --shade: #4d5a86; }
-.rv[data-hour='dusk'] { --sky-1: #34457f; --sky-2: #a7698f; --sky-3: #f9b36b; --dark: 42%; --shade: #2c2a55; --ink: #fff; --ink-dim: rgb(255 255 255 / 0.82); }
-.rv[data-hour='night'] { --sky-1: #0c1633; --sky-2: #1c2f5c; --sky-3: #41609c; --dark: 64%; --ink: #f2f5fb; --ink-dim: rgb(236 241 250 / 0.76); }
-.rv[data-season='spring'] { --s1: #a9d3a4; --s2: #83c07f; --s3: #5fab69; --leaf: #f3b9c6; --roof: #8a4a42; }
-.rv[data-season='summer'] { --s1: #97c79d; --s2: #5daa73; --s3: #3b8d5e; --leaf: #2f7a50; --roof: #8a4a42; }
-.rv[data-season='autumn'] { --s1: #dcc07f; --s2: #d29a4e; --s3: #b06f3d; --leaf: #cf6a35; --roof: #6d4640; }
-.rv[data-season='winter'] { --s1: #c9d9e8; --s2: #dfeaf4; --s3: #f4f8fc; --leaf: #3f7565; --roof: #f4f8fc; }
-
-.sc { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(var(--sky-1), var(--sky-2) 46%, var(--sky-3) 74%); transition: background 0.6s; }
+.sc { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sc-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.sc-hill { filter: drop-shadow(0 -2px 5px rgb(15 30 60 / 0.16)); }
-.sc-hill.is-far { fill: color-mix(in srgb, color-mix(in srgb, var(--s1) 52%, var(--sky-2)), var(--shade) calc(var(--dark) * 0.72)); }
-.sc-hill.is-mid { fill: color-mix(in srgb, color-mix(in srgb, var(--s2) 82%, var(--sky-2)), var(--shade) calc(var(--dark) * 0.86)); }
-.sc-hill.is-near { fill: color-mix(in srgb, var(--s3), var(--shade) var(--dark)); }
-.sc-town > path, .sc-town g > path:not(.sc-hand) { stroke: none; }
-.sc-town, .sc-pine, .sc-leaf, .sc-snow, .sc-trunk { filter: brightness(calc(1 - var(--dim, 0))); }
-.rv[data-hour='dusk'] .sc { --dim: 0.3; }
-.rv[data-hour='night'] .sc { --dim: 0.5; }
-.sc-roof { fill: var(--roof); }
-.sc-win { fill: #6f7f93; }
-.rv[data-hour='dusk'] .sc-win { fill: #4b4a68; }
-.rv[data-hour='night'] .sc-win { fill: #1c2643; }
-.sc .sc-win.is-lit { fill: #ffd76e; filter: drop-shadow(0 0 5px #ffb52e); }
-.sc-face { fill: #fffdf4; }
-.rv[data-hour='night'] .sc-face, .rv[data-hour='dusk'] .sc-face { fill: #fff0bf; filter: drop-shadow(0 0 7px #ffc75a); }
-.sc-smoke { border-radius: 50%; background: #fff; opacity: 0; }
-.sc-hand { stroke: #2a3140; stroke-linecap: round; fill: none; }
-.sc-pine { fill: var(--leaf); }
-.sc-leaf { fill: var(--leaf); }
-.sc-snow { fill: #fff; }
-.sc-trunk { fill: #7a5a43; }
-.sc-turbine { fill: color-mix(in srgb, #fff 88%, var(--shade) calc(var(--dark) * 0.6)); }
-.sc-blades, .sc-cloud, .sc-smoke { position: absolute; display: block; overflow: visible; }
-.sc-blades { animation: sc-turn 16s linear infinite; }
-@keyframes sc-turn { to { transform: rotate(360deg); } }
-.sc-sun { fill: #ffe08a; }
-.rv[data-hour='dawn'] .sc-sun { fill: #ffd2a1; }
-.rv[data-hour='dusk'] .sc-sun { fill: #ffdf9e; }
-.sc-halo { fill: #fff3c9; opacity: 0.2; }
-.sc-moon { fill: #fdf6dc; filter: drop-shadow(0 0 14px rgb(253 240 200 / 0.55)); }
-.sc-moon-dark { fill: #fff; opacity: 0.07; }
-.sc-star { fill: #fff; opacity: 0.85; }
-.sc-blink { animation: sc-blink 5.4s ease-in-out infinite; }
-@keyframes sc-blink { 50% { opacity: 0.2; } }
-.sc-cloud { fill: #fff; opacity: 0.86; animation: sc-drift 260s ease-in-out infinite alternate; }
-.rv[data-hour='dawn'] .sc-cloud { fill: #fff0ea; }
-.rv[data-hour='dusk'] .sc-cloud { fill: #f3b5a4; opacity: 0.55; }
-.rv[data-hour='night'] .sc-cloud { fill: #6e83b3; opacity: 0.26; }
-@keyframes sc-drift { from { transform: translateX(-70px); } to { transform: translateX(240px); } }
-
 .sc-fall { position: absolute; inset: 0 0 var(--sill); overflow: hidden; pointer-events: none; }
 .sc-fall i { position: absolute; top: -14px; display: block; scale: var(--s); }
-.sc-fall.is-snow i { width: 8px; height: 8px; border-radius: 50%; background: #fff; opacity: 0.92; }
-.sc-fall.is-petals i { width: 11px; height: 8px; border-radius: 80% 10% 70% 20%; background: #f6b9c8; }
-.sc-fall.is-leaves i { width: 13px; height: 9px; border-radius: 80% 0 80% 0; background: #cf6a35; }
-.sc-fall.is-leaves i:nth-child(3n) { background: #dba23f; }
+.sc-fall.is-snow i { width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(#fff 40%, rgb(255 255 255 / 0.5)); opacity: 0.92; }
+.sc-fall.is-petals i { width: 11px; height: 8px; border-radius: 80% 10% 70% 20%; background: linear-gradient(120deg, #fbd3dc, #f19fb4); }
+.sc-fall.is-leaves i { width: 13px; height: 9px; border-radius: 80% 0 80% 0; background: linear-gradient(120deg, #df8a4b, #b9532a); }
+.sc-fall.is-leaves i:nth-child(3n) { background: linear-gradient(120deg, #eac45f, #c98d2c); }
 .sc-fall.is-fireflies i { width: 5px; height: 5px; border-radius: 50%; background: #f8ef9a; box-shadow: 0 0 9px 3px rgb(248 239 154 / 0.6); opacity: 0; }
 
-/* ---------- the sill ---------- */
-.sc-sill {
-  position: absolute;
-  inset: auto 0 0;
-  height: var(--sill);
-  --top: color-mix(in srgb, var(--wood), #2a1710 calc(var(--dark) * 0.86));
-  background:
-    radial-gradient(ellipse 46% 130% at 50% 0, rgb(255 214 140 / var(--lamp, 0)), transparent 72%),
-    repeating-linear-gradient(91deg, transparent 0 calc(var(--u) * 262), color-mix(in srgb, var(--top) 82%, #3b2208) calc(var(--u) * 262) calc(var(--u) * 264)),
-    linear-gradient(color-mix(in srgb, var(--top) 80%, #fff) 0 calc(var(--u) * 5), var(--top) calc(var(--u) * 5) 78%, color-mix(in srgb, var(--top) 84%, #3b2208));
-  box-shadow: 0 -5px 16px rgb(15 25 50 / 0.2);
-}
-.rv[data-hour='night'] { --lamp: 0.34; }
-.rv[data-hour='dusk'] { --lamp: 0.24; }
-
+/* ---------- the desk: documents and days at the left, the week at the right ---------- */
+.rv-floor { position: absolute; inset: auto 0 0; height: var(--sill); }
 .rv-props { position: absolute; inset: 0; pointer-events: none; }
-.rv-props > * { position: absolute; bottom: calc(var(--u) * 26); }
-.rv-props > *::after { content: ''; position: absolute; inset: auto -4% calc(var(--u) * -5) -2%; height: calc(var(--u) * 11); border-radius: 50%; background: rgb(35 20 5 / 0.28); filter: blur(5px); z-index: -1; }
-.rv[data-hour='night'] .rv-books, .rv[data-hour='night'] .rv-box { filter: brightness(0.86); }
+.rv-props > * { position: absolute; bottom: calc(var(--u) * 26); isolation: isolate; }
+.rv-docs { left: calc(50% - min(50% - 26px, var(--u) * 700)); }
+.rv-days { left: calc(50% - min(50% - 26px, var(--u) * 700) + var(--u) * 222); width: calc(var(--u) * 88); pointer-events: auto; }
+.rv-days svg { display: block; overflow: visible; }
+.rv-week { right: calc(50% - min(50% - 26px, var(--u) * 700)); display: grid; grid-template-columns: repeat(8, 1fr); width: max(306px, calc(var(--u) * 344)); height: calc(var(--u) * 128); }
+.rv-week small, .rv-week b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rv-week small { font-size: max(10.5px, calc(var(--u) * 11.5)); font-weight: 600; line-height: 1.45; }
+.rv-week b { font-size: max(12px, calc(var(--u) * 14)); font-weight: 700; line-height: 1.35; }
+.rv-docs b { overflow: hidden; font-size: max(10.5px, calc(var(--u) * 12.5)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 
-.rv-books { left: calc(50% - min(50% - 26px, var(--u) * 700)); display: flex; flex-direction: column-reverse; isolation: isolate; }
-.rv-books span {
-  position: relative;
-  display: block;
-  width: calc(var(--u) * var(--w));
-  height: calc(var(--u) * 30);
-  margin-left: calc(var(--u) * var(--x));
-  margin-top: -2px;
-  border: 2px solid var(--line);
-  border-radius: 4px 2px 2px 4px;
-  background: linear-gradient(90deg, rgb(0 0 0 / 0.14) 0 7%, transparent 7% 9%, rgb(255 255 255 / 0.34) 9% 10.5%, transparent 10.5% 91%, rgb(255 255 255 / 0.34) 91% 92.5%, transparent 92.5%), var(--c);
-}
-.rv-books b { display: block; margin: 0 13% 0 14%; overflow: hidden; color: #fff; font-size: max(10.5px, calc(var(--u) * 12.5)); font-weight: 600; line-height: calc(var(--u) * 30 - 4px); text-overflow: ellipsis; white-space: nowrap; }
-/* the bookmark of the one the card on top is from */
-.rv-books span::before { content: ''; position: absolute; right: 13%; top: calc(100% - 3px); width: calc(var(--u) * 11); height: 0; background: #e5483d; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); transition: height 0.35s cubic-bezier(0.3, 1.5, 0.6, 1); z-index: 2; }
-.rv-books span.is-here::before { height: calc(var(--u) * 25); }
+/* a card on its way to its day */
+.rv-ghost { position: fixed; z-index: 14; pointer-events: none; will-change: transform; }
+.rv-ghost-card { position: absolute; border-radius: 3px; background: linear-gradient(var(--panel) 0 41px, color-mix(in srgb, var(--rule) 55%, var(--panel)) 41px 43px, var(--panel) 43px); box-shadow: var(--shadow-lg); will-change: transform; }
+.rv-ghost-thing { position: absolute; width: 60px; height: 60px; left: -30px; top: -30px; display: grid; place-items: center; opacity: 0; will-change: transform; }
+.rv-ghost-thing svg { display: block; overflow: visible; }
 
-.rv-plant { left: calc(50% - min(50% - 26px, var(--u) * 700) + var(--u) * 218); width: calc(var(--u) * 88); pointer-events: auto; }
-.rv-plant svg { display: block; width: 100%; height: auto; overflow: visible; }
-.rv-plant-sway { position: absolute; inset: 0; transform-origin: 50% 70%; animation: rv-breeze 7s ease-in-out infinite; }
-@keyframes rv-breeze { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.8deg); } }
+/* something above the card that holds it, and what is around it */
+.rv-hold { position: absolute; left: 50%; top: 0; width: 0; height: 0; z-index: 12; pointer-events: none; }
 
-/* ---------- the box ---------- */
-.rv-box { right: calc(50% - min(50% - 26px, var(--u) * 700)); display: grid; grid-template-columns: repeat(8, 1fr); width: max(306px, calc(var(--u) * 344)); height: calc(var(--u) * 128); padding: 0 6px; isolation: isolate; }
-.rv-box-back { position: absolute; inset: calc(var(--u) * 34) 0 0; border: 2.5px solid var(--line); border-radius: 5px; background: #22584a; }
-.rv-slot { position: relative; min-width: 0; }
-.rv-slot + .rv-slot::before { content: ''; position: absolute; left: -1px; top: calc(var(--u) * 40); bottom: 4px; width: 2px; background: #183f35; z-index: 1; }
-.rv-slot-cards { position: absolute; inset: 0 4px calc(var(--u) * 48); }
-.rv-slot-cards i { position: absolute; inset: auto 0 0; height: calc(var(--u) * 62); translate: calc((var(--k) - 4) * 0.4px) calc(var(--k) * var(--u) * -3.2 + var(--u) * 24); border: 1.6px solid var(--line); border-radius: 2px; background: linear-gradient(#fffefa 0 7px, #ea8d84 7px 8.5px, #fffefa 8.5px); z-index: calc(20 - var(--k)); }
-.rv-slot-cards i.is-new { animation: rv-drop-in 0.34s cubic-bezier(0.3, 1.7, 0.6, 1); }
-@keyframes rv-drop-in { from { transform: translateY(-15px); } }
-.rv-slot-label {
-  position: absolute;
-  inset: auto -1px 2.5px;
-  height: calc(var(--u) * 58);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: #2f7663;
-  color: #fff;
-  z-index: 30;
-}
-.rv-slot-label small { padding: 1px 0; width: calc(100% - 8px); border-radius: 2px; background: #fbf7ea; color: #2b3a35; font-size: max(10.5px, calc(var(--u) * 11.5)); font-weight: 600; line-height: 1.45; text-align: center; white-space: nowrap; }
-.rv-slot-label b { height: 1.35em; margin-top: 2px; font-size: max(12px, calc(var(--u) * 14)); font-weight: 700; line-height: 1.35; font-variant-numeric: tabular-nums; }
-.rv-ghost { position: fixed; z-index: 14; border-radius: 3px; background: linear-gradient(var(--panel) 0 41px, #ea8d84 41px 43px, var(--panel) 43px); box-shadow: var(--shadow-lg); pointer-events: none; will-change: transform; }
-
-/* ---------- the line, the clip and the birds ---------- */
-.rv-wire { position: absolute; left: 50%; top: 0; translate: -50% 0; height: 0; z-index: 12; pointer-events: none; }
-.rv-string { position: absolute; left: 0; top: -85px; display: block; overflow: visible; }
-.rv-string path { fill: none; stroke: var(--string, #fffaf0); stroke-width: 2.6; filter: drop-shadow(0 1.5px 0.5px rgb(20 30 55 / 0.55)); }
-.rv-clip { position: absolute; left: 50%; top: -27px; translate: -50% 0; filter: drop-shadow(0 2px 2px rgb(15 25 45 / 0.3)); }
-.rv-bird { position: absolute; width: 36px; height: 32px; translate: -50% calc(-100% + 2px); pointer-events: auto; cursor: pointer; }
-.rv-bird svg { display: block; overflow: visible; }
-.rv-bird-asleep { display: none; }
-.rv-bird svg { transform-origin: 50% 100%; animation: rv-perk 23s ease-in-out infinite; animation-delay: calc(var(--late) * -1); }
-.rv-bird-wing { transform-box: fill-box; transform-origin: 20% 20%; }
-@keyframes rv-perk { 0%, 30%, 36%, 81%, 87%, 100% { transform: none; } 32% { transform: translateY(-2.5px) rotate(-5deg); } 34% { transform: rotate(3deg); } 83% { transform: rotate(-6deg); } 85% { transform: rotate(-4deg); } }
-.rv-bird.is-fresh { animation: rv-land 0.95s cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
-.rv-bird.is-fresh .rv-bird-wing, .rv-bird.is-away .rv-bird-wing { animation: rv-flap 0.13s linear 7 alternate; }
-@keyframes rv-land { from { transform: translate(calc(var(--from) * 300px), -210px); } 72% { transform: translate(calc(var(--from) * 14px), -20px); } 88% { transform: translateY(2.5px); } }
-@keyframes rv-flap { to { transform: scaleY(-1.5) rotate(-16deg); } }
-.rv-bird.is-away { animation: rv-off 2.6s ease-in-out; }
-.rv-bird.is-away .rv-bird-wing { animation-iteration-count: 20; }
-@keyframes rv-off { 34%, 60% { transform: translate(calc(var(--from) * 380px), -290px); } 92% { transform: translate(calc(var(--from) * 8px), -12px); } }
-.rv-bird.is-party { animation: rv-party 1.5s ease-in-out var(--turn) backwards; }
-.rv-bird.is-party .rv-bird-wing { animation: rv-flap 0.13s linear var(--turn) 11 alternate; }
-@keyframes rv-party { 40% { transform: translate(calc(var(--from) * -26px), -74px); } 70% { transform: translate(calc(var(--from) * 18px), -46px); } }
-/* at night they have their heads down */
-.rv[data-hour='night'] .rv-bird-eye { display: none; }
-.rv[data-hour='night'] .rv-bird-asleep { display: block; }
-.rv[data-hour='night'] .rv-bird svg { animation: rv-breathe 21s ease-in-out infinite; animation-delay: calc(var(--late) * -1); }
-@keyframes rv-breathe { 0%, 20%, 40%, 60%, 80%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: scale(1.035, 0.965); } }
-
-/* ---------- without a view, on electronic paper, without motion ---------- */
-.rv[data-plain] { --ink: var(--text); --ink-dim: var(--text-dim); --string: var(--text-faint); }
-.rv[data-plain] .sc { background: var(--pane-bg) var(--grain); }
-:root[data-theme='eink'] .rv { --ink: #000; --ink-dim: #333; --string: #000; }
-:root[data-theme='eink'] .sc, :root[data-theme='eink'] .rv-props, :root[data-theme='eink'] .rv-wire { filter: grayscale(1); }
-:root[data-theme='eink'] .sc { background: #f3f0e8; }
-:root[data-theme='eink'] .sc-fall { display: none; }
+/* ---------- without a view, without motion ---------- */
+.rv[data-plain] { --ink: var(--text) !important; --ink-dim: var(--text-dim) !important; background: var(--pane-bg) var(--grain); }
 @media (prefers-reduced-motion: reduce) {
-  .sc *, .rv-props *, .rv-wire * { animation: none !important; transition: none !important; }
+  .sc *, .rv-props *, .rv-wire *, .rv-hold * { animation: none !important; transition: none !important; }
   .sc-fall { display: none; }
 }
 
 /* ---------- less room ---------- */
 @media (max-width: 1180px) {
-  .rv-box { display: none; }
+  .rv-week { display: none; }
 }
 @media (max-width: 1060px) {
-  .rv-books { display: none; }
-  .rv-plant { left: 26px; }
+  .rv-docs { display: none; }
+  .rv-days { left: 26px; }
 }
 @media (max-width: 700px) {
-  .rv-plant { display: none; }
+  .rv-days { display: none; }
 }
 @media (min-width: 1181px) {
   .rv-ahead { display: none; }
