@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { kb } from '../lib/keyHint';
+import { withTransition } from '../lib/transition';
 import { useDocStore } from '../stores/doc';
-import { useViewStore } from '../stores/view';
-import { resolveShortcuts } from '../lib/shortcuts';
 import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { useSettingsStore } from '../stores/settings';
+import { useViewStore } from '../stores/view';
+import { NewTabButton } from './AddMenu';
 import { Icon } from './Icon';
-import { withTransition } from '../lib/transition';
-import { getLang, setLang } from '../lib/i18n';
-import { IMPORT_ACCEPT, IMPORT_HINT, canImport } from '../lib/files';
+import { openDocMenu } from './library/DocMenu';
+import { ThemeMenu } from './ThemeMenu';
 
 /**
- * Tab strip of open documents. × closes the tab (the document stays in the
- * library); the library menu reopens documents or deletes them for good.
- * Tabs can be dragged into another order, which is remembered.
+ * The bar that is on every page. Left: the places one can go to (首页, 复习, 搜索). Middle: the open
+ * documents, and ＋ for another one. Right: 主题 and 设置, which belong to the whole program.
+ * × closes a tab (the document stays on the home page); tabs can be dragged into another order.
  */
 export function DocumentTabs() {
   const documents = useDocStore((s) => s.documents);
@@ -25,54 +26,18 @@ export function DocumentTabs() {
   // dragging a tab to another place: which tab, and where it would land
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
-  const deleteDocument = useDocStore((s) => s.deleteDocument);
-  const uploadFile = useDocStore((s) => s.uploadFile);
-  const uploading = useDocStore((s) => s.uploading);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [libOpen, setLibOpen] = useState(false);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const libRef = useRef<HTMLDivElement>(null);
   const homeOpen = useViewStore((s) => s.homeOpen);
   const setHomeOpen = useViewStore((s) => s.setHomeOpen);
+  const newVersion = useViewStore((s) => s.newVersion);
   const atHome = homeOpen || !activeId;
+  const openReview = useReviewStore((s) => s.openToday);
+  const waiting = useReviewStore((s) => s.today?.cards.length ?? 0);
+  const openLibrary = useLibraryStore((s) => s.openLibrary);
+  const unset = useSettingsStore((s) => s.loaded && s.settings.api.configured === false);
+  const dot = unset ? '翻译服务还没有设置' : newVersion ? `有新版本 v${newVersion}` : '';
 
   const byId = new Map(documents.map((d) => [String(d.id), d]));
   const tabs = openIds.map((id) => byId.get(id)).filter((d): d is NonNullable<typeof d> => !!d);
-
-  useEffect(() => {
-    if (!libOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (libRef.current && !libRef.current.contains(e.target as Node)) {
-        setLibOpen(false);
-        setConfirmId(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setLibOpen(false);
-        setConfirmId(null);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [libOpen]);
-
-  const shortcut = resolveShortcuts(useSettingsStore((s) => s.settings.ui?.shortcuts)).library;
-  const openReview = useReviewStore((s) => s.openToday);
-  const waiting = useReviewStore((s) => s.today?.cards.length ?? 0);
-  const onPick = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const file = files[0];
-    if (!canImport(file.name)) {
-      useDocStore.setState({ error: IMPORT_HINT });
-      return;
-    }
-    void uploadFile(file);
-  };
 
   return (
     <div className="doc-tabs">
@@ -80,7 +45,7 @@ export function DocumentTabs() {
         type="button"
         className={`btn btn-ghost btn-sm home-tab ${atHome ? 'active' : ''}`}
         aria-pressed={atHome}
-        title="首页：所有文档和上次读到的地方"
+        title="首页：所有文档，和上次读到的地方"
         onClick={() => {
           withTransition(() => setHomeOpen(true));
           void useDocStore.getState().loadDocuments();
@@ -89,92 +54,18 @@ export function DocumentTabs() {
         <Icon name="home" size={15} />
         首页
       </button>
-      <div className="lib-menu" ref={libRef}>
-        <button
-          type="button"
-          className={`btn btn-ghost btn-sm ${libOpen ? 'active' : ''}`}
-          title="文档库：打开或删除已上传的文档"
-          aria-expanded={libOpen}
-          onClick={() => {
-            setLibOpen(!libOpen);
-            setConfirmId(null);
-          }}
-        >
-          <Icon name="library" size={15} />
-          文档库
-          <span className="lib-count">{documents.length}</span>
-        </button>
-        {libOpen && (
-          <div className="menu lib-dropdown" role="menu">
-            {documents.length > 1 && (
-              <button
-                type="button"
-                className="lib-find"
-                onClick={() => {
-                  setLibOpen(false);
-                  useLibraryStore.getState().openLibrary();
-                }}
-              >
-                <Icon name="search" size={14} />
-                <span>在全部文档里搜索或提问</span>
-                <kbd>{shortcut}</kbd>
-              </button>
-            )}
-            {documents.length === 0 && <div className="menu-empty">还没有文档，拖拽 PDF 到窗口即可上传</div>}
-            {documents.map((d) => {
-              const id = String(d.id);
-              const isOpen = openIds.includes(id);
-              const confirming = confirmId === id;
-              return (
-                <div key={id} className={`lib-row ${String(activeId) === id ? 'current' : ''}`}>
-                  <button
-                    type="button"
-                    className="lib-open"
-                    title={isOpen ? '切换到此文档' : '打开此文档'}
-                    onClick={() => {
-                      setActive(id);
-                      setLibOpen(false);
-                    }}
-                  >
-                    <Icon name="page" size={14} />
-                    <span className="lib-title">{d.title}</span>
-                    <span className="lib-meta">
-                      {d.page_count} 页{isOpen ? '，已打开' : ''}
-                    </span>
-                  </button>
-                  {confirming ? (
-                    <span className="lib-confirm">
-                      <button type="button" className="btn btn-xs btn-danger" onClick={() => void deleteDocument(id)}>
-                        确认删除
-                      </button>
-                      <button type="button" className="btn btn-xs" onClick={() => setConfirmId(null)}>
-                        取消
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="icon-btn danger-hover"
-                      title="永久删除（含译文、笔记、术语和复习卡片）"
-                      aria-label={`删除 ${d.title}`}
-                      onClick={() => setConfirmId(id)}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
       {documents.length > 0 && (
-        <button type="button" className="btn btn-ghost btn-sm review-tab" title="复习：术语、公式、划过的句子和答错的题，快忘的时候再看一眼" onClick={() => void openReview()}>
-          <Icon name="cards" size={15} />
-          复习
-          {waiting > 0 && <span className="lib-count is-waiting">{waiting}</span>}
-        </button>
+        <>
+          <button type="button" className="btn btn-ghost btn-sm review-tab" title="复习：术语、公式和划过的句子，快忘的时候再看一眼" onClick={() => void openReview()}>
+            <Icon name="cards" size={15} />
+            复习
+            {waiting > 0 && <span className="lib-count is-waiting">{waiting}</span>}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" title={`在全部文档里搜索或提问${kb('library')}`} onClick={() => openLibrary()}>
+            <Icon name="search" size={15} />
+            搜索
+          </button>
+        </>
       )}
 
       <div className="doc-tabs-scroll" role="tablist">
@@ -218,6 +109,10 @@ export function DocumentTabs() {
                 setDropAt(null);
               }}
               onClick={() => setActive(id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openDocMenu(id, e, true);
+              }}
               onAuxClick={(e) => {
                 if (e.button === 1) closeDocument(id); // middle-click closes, like a browser
               }}
@@ -228,7 +123,7 @@ export function DocumentTabs() {
                 type="button"
                 className="doc-tab-close"
                 aria-label={`关闭 ${doc.title}`}
-                title="关闭标签（文档仍保留在文档库）"
+                title="关闭标签（文档还在首页）"
                 onClick={(e) => {
                   e.stopPropagation();
                   closeDocument(id);
@@ -240,44 +135,15 @@ export function DocumentTabs() {
           );
         })}
       </div>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm lang-switch"
-        title={getLang() === 'en' ? '切换到中文界面' : 'Switch the interface to English'}
-        onClick={() => setLang(getLang() === 'en' ? 'zh' : 'en')}
-      >
-        <Icon name="globe" size={15} />
-        {getLang() === 'en' ? '中文' : 'EN'}
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm doc-tab-add"
-        title="找论文：输入 arXiv 编号、DOI 或标题，下载并导入"
-        onClick={() => useViewStore.getState().openPaperSearch()}
-      >
-        <Icon name="search" size={15} />
-        找论文
-      </button>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm doc-tab-add"
-        title="上传 PDF 或 Word 文档"
-        disabled={uploading}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <Icon name="upload" size={15} />
-        {uploading ? '上传中…' : '上传'}
-      </button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={IMPORT_ACCEPT}
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          onPick(e.target.files);
-          e.target.value = '';
-        }}
-      />
+      <NewTabButton />
+      <span className="doc-tabs-gap" />
+      <div className="top-tools">
+        <ThemeMenu />
+        <button type="button" className="icon-btn" title={`${dot ? `${dot}，` : ''}设置${kb('openSettings')}`} aria-label="设置" onClick={() => useViewStore.getState().openSettings(unset ? 'translate' : undefined)}>
+          <Icon name="settings" />
+          {dot && <i className="nav-dot" />}
+        </button>
+      </div>
     </div>
   );
 }

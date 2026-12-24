@@ -186,7 +186,7 @@
   background: var(--panel);
 }
 :root[data-theme='eink'] .page-input,
-:root[data-theme='eink'] .lib-count {
+:root[data-theme='eink'] .lib-count:not(.is-waiting) {
   background: transparent;
   border-color: var(--border-soft);
 }
@@ -266,6 +266,18 @@
 :root[data-theme='swiss'] .doc-tab,
 :root[data-theme='swiss'] .doc-tabs .btn-ghost {
   color: #bfbfbf;
+}
+
+:root[data-theme='swiss'] .top-tools .icon-btn,
+:root[data-theme='swiss'] .new-tab > .icon-btn {
+  color: #bfbfbf;
+}
+:root[data-theme='swiss'] .top-tools .icon-btn:hover,
+:root[data-theme='swiss'] .top-tools .icon-btn[aria-expanded='true'],
+:root[data-theme='swiss'] .new-tab > .icon-btn:hover,
+:root[data-theme='swiss'] .new-tab > .icon-btn[aria-expanded='true'] {
+  background: #1f1f1f;
+  color: #fff;
 }
 
 :root[data-theme='swiss'] .doc-tabs .btn-ghost:hover,
@@ -383,7 +395,6 @@
 
 :root[data-theme='glass'] .menu,
 :root[data-theme='glass'] .modal,
-:root[data-theme='glass'] .lib-dropdown,
 :root[data-theme='glass'] .sel-bar,
 :root[data-theme='glass'] .sel-panel,
 :root[data-theme='glass'] .search-bar,

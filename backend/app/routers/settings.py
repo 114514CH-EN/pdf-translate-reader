@@ -1,16 +1,29 @@
 """App settings + API connection tests + usage statistics + backups."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from ..services import backup, usage
 from ..services.llm_client import PRESETS, has_credentials, list_models, test_connection
-from ..services.settings_store import load_settings, mask_key, save_settings
+from ..services.settings_store import load_settings, mask_key, profile_of, save_settings, use_provider
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 _ASSISTANT_FIELDS = ("provider", "base_url", "model", "temperature", "max_tokens", "context_chars", "reply_lang",
                      "thinking")
+
+
+def _configured(cfg: dict) -> bool:
+    """Everything a call needs is there (a model name, and a key unless the service is local)."""
+    return has_credentials(cfg) and bool(cfg.get("model") or PRESETS.get(cfg.get("provider") or "", {}).get("default_model"))
+
+
+def _keys(holder: dict) -> dict[str, str]:
+    """Which services have a key stored, with the key masked: {"deepseek": "sk-…1234"}."""
+    out = {p: mask_key(v.get("api_key")) for p, v in (holder.get("profiles") or {}).items() if isinstance(v, dict)}
+    if holder.get("provider"):
+        out[holder["provider"]] = mask_key(holder.get("api_key"))
+    return {p: k for p, k in out.items() if k}
 
 
 def _nested() -> dict:
@@ -24,6 +37,8 @@ def _nested() -> dict:
             "base_url": cfg.get("base_url"),
             "api_key_masked": mask_key(cfg.get("api_key")),
             "model": cfg.get("model"),
+            "configured": _configured(cfg),
+            "keys": _keys(cfg),
         },
         "translation": {
             "target_lang": cfg.get("target_lang"),
@@ -34,7 +49,8 @@ def _nested() -> dict:
         "assistant": {
             **{k: a.get(k) for k in _ASSISTANT_FIELDS},
             "api_key_masked": mask_key(a.get("api_key")),
-            "configured": has_credentials(a) and bool(a.get("model") or PRESETS.get(a.get("provider") or "", {}).get("default_model")),
+            "configured": _configured(a),
+            "keys": _keys(a),
         },
         "pricing": {"currency": "¥", "models": {}, "peak": {"enabled": False}, **(cfg.get("pricing") or {})},
         "pricing_presets": {"deepseek": {"currency": "¥", "models": usage.DEEPSEEK_PRICING,
@@ -51,13 +67,22 @@ def get_settings():
 
 @router.put("")
 def put_settings(payload: dict):
+    """Only what is named in the payload changes. A new provider brings its own address, model and
+    key (see use_provider); an address or a model in the same payload is meant for that provider."""
     flat: dict = {}
     api = payload.get("api") or {}
-    for key in ("provider", "base_url", "model"):
-        if key in api:
-            flat[key] = api[key]
-    if api.get("api_key"):
-        flat["api_key"] = api["api_key"]
+    if api:
+        cur = load_settings()
+        if api.get("provider"):
+            use_provider(cur, str(api["provider"]))
+        for key in ("base_url", "model"):
+            if key in api:
+                cur[key] = str(api[key] or "").strip()
+        if api.get("api_key"):
+            cur["api_key"] = str(api["api_key"]).strip()
+        if api.get("clear_api_key"):
+            cur["api_key"] = None
+        flat.update({k: cur.get(k) for k in ("provider", "base_url", "model", "api_key", "profiles")})
     tr = payload.get("translation") or {}
     for key in ("target_lang", "style"):
         if key in tr:
@@ -92,15 +117,22 @@ def put_settings(payload: dict):
         cur = dict(load_settings().get("assistant") or {})
         cur.pop("same_as_translation", None)
         a = payload["assistant"]
+        if not cur.get("provider"):  # never set up: what the page shows is the default provider
+            from ..services.assistant import assistant_config
+
+            cur = {**assistant_config(), **cur, "provider": assistant_config().get("provider")}
         if a.get("copy_from_translation"):
-            base = load_settings()
-            for key in ("provider", "base_url", "model", "api_key"):
+            base = {**load_settings(), **{k: flat[k] for k in ("provider", "base_url", "model", "api_key") if k in flat}}
+            use_provider(cur, base.get("provider"))
+            for key in ("base_url", "model", "api_key"):
                 cur[key] = base.get(key)
+        elif a.get("provider"):
+            use_provider(cur, str(a["provider"]))
         for key in _ASSISTANT_FIELDS:
-            if key in a:
-                cur[key] = a[key]
+            if key in a and key != "provider":
+                cur[key] = a[key].strip() if isinstance(a[key], str) else a[key]
         if a.get("api_key"):
-            cur["api_key"] = a["api_key"]
+            cur["api_key"] = str(a["api_key"]).strip()
         if a.get("clear_api_key"):
             cur["api_key"] = None
         flat["assistant"] = cur
@@ -130,11 +162,12 @@ async def test_conn(payload: dict | None = None):
     cfg = load_settings()
     if payload:
         api = payload.get("api") or payload
-        for key in ("base_url", "model", "api_key", "provider"):
+        cfg.update(profile_of(cfg, api.get("provider")))  # another provider: with its own key
+        for key in ("base_url", "model", "api_key"):
             if api.get(key):
                 cfg[key] = api[key]
     if not has_credentials(cfg):
-        return {"ok": False, "error": "尚未配置 API Key（本地 AI 请把服务商选为「自定义」并填写 Base URL，Key 可以不填）"}
+        return {"ok": False, "error": "请先填写 API Key"}
     return await test_connection(cfg)
 
 
@@ -147,19 +180,17 @@ def fetch_models(payload: dict | None = None):
     if payload.get("target") == "assistant":
         from ..services.assistant import assistant_config
 
-        a = assistant_config()
-        cfg = {"provider": a.get("provider"), "base_url": a.get("base_url"), "api_key": a.get("api_key")}
+        cfg = profile_of(assistant_config(), payload.get("provider"))
     else:
-        cfg = {"provider": base.get("provider"), "base_url": base.get("base_url"), "api_key": base.get("api_key")}
-    for key in ("provider", "base_url"):
-        if payload.get(key) is not None:
-            cfg[key] = payload[key]
+        cfg = profile_of(base, payload.get("provider"))
+    if payload.get("base_url") is not None:
+        cfg["base_url"] = payload["base_url"]
     if payload.get("api_key"):
         cfg["api_key"] = payload["api_key"]
     if not cfg.get("base_url"):
         cfg["base_url"] = PRESETS.get(cfg.get("provider") or "", {}).get("base_url") or ""
     if not cfg["base_url"]:
-        return {"ok": False, "models": [], "error": "请先填写 Base URL"}
+        return {"ok": False, "models": [], "error": "请先填写接口地址"}
     if not has_credentials(cfg):
         return {"ok": False, "models": [], "error": "请先填写 API Key"}
     return list_models(cfg)
@@ -181,3 +212,18 @@ def create_backup():
     if p is None:
         raise HTTPException(500, "备份失败：找不到数据库文件")
     return {"name": p.name, "items": backup.list_backups()}
+
+
+@router.post("/backups/{name}/restore")
+def restore_backup(name: str, request: Request):
+    # a page from somewhere else can send a plain POST to this address, but not with this header
+    if request.headers.get("x-pdftr-restore") != "1":
+        raise HTTPException(403, "这个请求不是从阅读器里发出的")
+    try:
+        return backup.restore(name)
+    except FileNotFoundError:
+        raise HTTPException(404, "找不到这个备份")
+    except backup.Busy as e:
+        raise HTTPException(409, str(e))
+    except backup.BadBackup as e:
+        raise HTTPException(400, str(e))

@@ -7,9 +7,9 @@ import { Icon } from '../components/Icon';
 import { clock, FOCUS_CHOICES, GOAL_CHOICES, goalOf, summary, type FocusState, type Stats } from './companion';
 import { levelOf, type Bond } from './play';
 import type { PlayMode } from './PetPlay';
+import type { Presence } from './options';
 import type { PhysicsSettings } from './physics';
 
-export type Presence = 'normal' | 'quiet' | 'hidden';
 
 interface Item {
   icon: string;
@@ -27,6 +27,7 @@ export interface PetMenuProps {
   onClose: () => void;
   stats: Stats;
   onGoal: (goal: number) => void;
+  onSettings: () => void;
   bond: Bond;
   mood: string;
   marks: string;
@@ -267,6 +268,9 @@ export function PetMenu(p: PetMenuProps) {
               </button>
             ))}
           </div>
+          <button type="button" role="menuitem" className="pet-menu-all" onClick={act(p.onSettings)}>
+            小页的全部设置
+          </button>
           <div className="pet-menu-mood">它现在的心情：{p.mood}</div>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { needsSetup } from '../../lib/needsSetup';
 import { api } from '../../api/client';
 import { keepSky, SKIES, skyAt, skyChoice, type Sky, type SkyChoice } from '../../lib/sky';
 import { tellPet, useReviewStore } from '../../stores/review';
@@ -221,15 +222,15 @@ function Writing({ text }: { text: string }) {
 }
 
 function Failed({ error, onRetry, onSettings }: { error: string; onRetry: () => void; onSettings: () => void }) {
-  const setup = error.includes('尚未配置') || error.includes('还没有填写');
+  const setup = needsSetup(error);
   return (
     <Sheet>
-      <h2>{setup ? '先配置阅读助手' : '没有写成'}</h2>
+      <h2>{setup ? '先设置阅读助手' : '没有写成'}</h2>
       <p>{error}</p>
       <div className="rv-end-do">
         {setup && (
           <button type="button" className="btn btn-primary" onClick={onSettings}>
-            去配置
+            去设置
           </button>
         )}
         <button type="button" className="btn" onClick={onRetry}>

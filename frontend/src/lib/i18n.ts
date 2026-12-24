@@ -179,6 +179,48 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^没有出成题目：(.+)$/, (m) => `No questions: ${en(m[1]) ?? m[1]}`],
   [/^公式卡做好了：(.+)$/, (m) => `Formula card ready: ${m[1]}`],
   [/^这一张没有记上：(.+)$/, (m) => `This answer was not saved: ${en(m[1]) ?? m[1]}`],
+  // v1.27
+  [/^(.+)（已存 Key）$/, (m) => `${en(m[1]) ?? m[1]} (key saved)`],
+  [/^在 (.+) 的开放平台里创建，复制到这里$/, (m) => `Create one on ${en(m[1]) ?? m[1]}'s developer site and paste it here`],
+  [/^连上了，用了 (\d+) 毫秒$/, (m) => `Connected in ${m[1]} ms`],
+  [/^没有连上：(.*)$/, (m) => `Not connected: ${en(m[1]) ?? m[1]}`],
+  [/^没有拿到模型列表：(.*)$/, (m) => `No list of models: ${en(m[1]) ?? m[1]}`],
+  [/^没有匹配「(.*)」的模型$/, (m) => `No model matches “${m[1]}”`],
+  [/^不填就用 (.+)$/, (m) => `${m[1]} if left empty`],
+  [/^(\d+) 个模型$/, (m) => `${m[1]} models`],
+  [/^每天最多 (\d+) 张$/, (m) => `At most ${m[1]} a day`],
+  [/^其中新卡片 (\d+) 张$/, (m) => `${m[1]} of them new`],
+  [/^每次启动时备份文档库：译文、笔记、划线、术语、卡片。最多一小时一次，留最近 (\d+) 份。文档本身的文件不在备份里。$/, (m) => `The library is backed up at every start: translations, notes, highlights, terms, cards. At most once an hour; the last ${m[1]} are kept. The files themselves are not in it.`],
+  [/^已恢复，现在有 (\d+) 份文档(?:；(.*))?$/, (m) => `Done: ${m[1]} documents now${m[2] ? `; ${m[2].split('；').map((x) => en(x) ?? x).join('; ')}` : ''}`],
+  [/^(\d+) 份文档的文件已经删除，没有恢复$/, (m) => `${m[1]} could not come back because their files are deleted`],
+  [/^(\d+) 份文档的页数后来改过，译文可能对不上页$/, (m) => `${m[1]} have had pages added or removed since, so the translation may be off`],
+  [/^(没有恢复|没有保存成功|设置没有保存成功|没有删掉)：(.*)$/, (m) => `${({ 没有恢复: 'Not restored', 没有保存成功: 'Not saved', 设置没有保存成功: 'The settings were not saved', 没有删掉: 'Not deleted' } as Record<string, string>)[m[1]]}: ${en(m[2]) ?? m[2]}`],
+  [/^现在是(高峰|空闲)时段。换算成你电脑的时间，高峰是 (.*)（周一至周五，法定节假日认不出来）$/, (m) => `It is ${m[1] === '高峰' ? 'peak' : 'off-peak'} time now. By your clock the peak is ${m[2].replace('、', ' and ')} (Monday to Friday; public holidays are not recognised)`],
+  [/^(\S+) 的价格，含缓存命中价和高峰倍率$/, (m) => `As of ${m[1]}, with cached input and the peak factor`],
+  [/^有新版本 v([\d.]+)$/, (m) => `Version ${m[1]} is out`],
+  [/^已删除「(.*)」$/, (m) => `Deleted “${m[1]}”`],
+  [/^已删除 (\d+) 份文档$/, (m) => `Deleted ${m[1]} documents`],
+  [/^(.+) 的更多操作$/, (m) => `More for ${m[1]}`],
+  [/^和「(.+)」用了同一个键，只有一个会起作用$/, (m) => `The same key as “${en(m[1]) ?? m[1]}”: only one of them works`],
+  [/^默认是 (.+)$/, (m) => `Usually ${m[1].replace('空格', 'Space')}`],
+  [/^现在用的是服务器版，账号 (.*)。退出后这台设备要重新登录$/, (m) => `This is the server version, signed in as ${m[1]}. Afterwards this device has to sign in again`],
+  [/^下载并更新到 v([\d.]+)$/, (m) => `Download and update to v${m[1]}`],
+  [/^v([\d.]+) 更新了什么$/, (m) => `What is new in v${m[1]}`],
+  [/^Lv\.(\d+) (\S+)$/, (m) => `Lv.${m[1]} ${en(m[2]) ?? m[2]}`],
+  [/^今天的目标：(\d+) 页（点一下换一个：(.*)）$/, (m) => `Today's goal: ${m[1]} pages (press for another: ${m[2]})`],
+  [
+    /^今天 (\d+) 页((?: · .*)?)$/,
+    (m) =>
+      `${m[1]} pages today${m[2]
+        .replace(/(\d+) 小时 (\d+) 分/, '$1 h $2 min')
+        .replace(/(\d+) 分钟/, '$1 min')
+        .replace(/专注 (\d+) 次/, 'focused $1×')
+        .replace(/连续 (\d+) 天/, '$1 days in a row')}`,
+  ],
+  [/^它现在的心情：(.+)$/, (m) => `Its mood: ${en(m[1]) ?? m[1]}`],
+  [/^专注 (\d+) 分钟$/, (m) => `Focus for ${m[1]} minutes`],
+  [/^(\d+) 分$/, (m) => `${m[1]} min`],
+  [/^(专注中|休息中) ([\d:]+)$/, (m) => `${m[1] === '专注中' ? 'Focusing' : 'Break'} ${m[2]}`],
 ];
 
 /** null: not something we know how to say in English */
@@ -201,6 +243,11 @@ export function en(text: string): string | null {
     if (m && EN[m[1]] !== undefined) out = `${EN[m[1]]} (${EN[m[2]] ?? m[2]})`;
     // "译文这一侧：…" style prefixes are left alone
   }
+  if (out === undefined) {
+    // "上一页：Alt + ←" — a known name and what it is set to
+    const m = /^([^：]+)：(.+)$/.exec(core);
+    if (m && EN[m[1]] !== undefined && (!CJK.test(m[2]) || en(m[2]) !== null)) out = `${EN[m[1]]}: ${en(m[2]) ?? m[2]}`;
+  }
   if (out === undefined && core.includes('，')) {
     // "第 2 周，3 处，第 2 页": known when every part is
     const parts = core.split('，').map((x) => (CJK.test(x) ? en(x) : x));
@@ -212,7 +259,7 @@ export function en(text: string): string | null {
 
 /** What is being read, typed or named by the reader: never translated. */
 const KEEP =
-  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-docs span, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
+  '.shelf-name:not(.is-ours), .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-docs span, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
   '.term-input, .home-card-title, .home-now-title, .home-peek-title, .doc-tab-title, .lib-title, .katex, .formula-preview, code, pre, script, style, .pet-bubble';
 const ATTRS = ['title', 'placeholder', 'aria-label'];
 

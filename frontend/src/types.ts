@@ -260,6 +260,11 @@ export interface ApiSettings {
   model: string;
   /** Write-only. Send full key to set; omit / null to keep existing. */
   api_key?: string | null;
+  clear_api_key?: boolean;
+  /** everything a call needs is there */
+  configured?: boolean;
+  /** services with a stored key (masked): each keeps its own */
+  keys?: Record<string, string>;
 }
 
 export interface TranslationSettings {
@@ -273,7 +278,6 @@ export interface UiSettings {
   [key: string]: unknown;
 }
 
-/** Reading assistant may use its own provider/model/key (e.g. a stronger chat model). */
 /** The reading assistant's own API — never shared with translation. */
 export interface AssistantApiSettings {
   provider: ApiProvider | string;
@@ -281,7 +285,9 @@ export interface AssistantApiSettings {
   model: string;
   api_key_masked: string | null;
   api_key?: string | null;
+  clear_api_key?: boolean;
   configured?: boolean;
+  keys?: Record<string, string>;
   temperature?: number;
   max_tokens?: number;
   context_chars?: number;
@@ -326,6 +332,16 @@ export interface AppSettings {
   pricing?: PricingSettings;
   pricing_presets?: Record<string, PricingSettings & { as_of?: string }>;
   peak_now?: boolean;
+}
+
+/** Only the named fields change (see routers/settings.py). */
+export interface SettingsPatch {
+  api?: Partial<ApiSettings>;
+  translation?: Partial<TranslationSettings>;
+  /** sent whole by the store */
+  ui?: UiSettings;
+  assistant?: Partial<AssistantApiSettings>;
+  pricing?: PricingSettings;
 }
 
 export interface UsageGroup {
@@ -470,6 +486,8 @@ export interface ToastItem {
   id: number;
   kind: 'info' | 'error' | 'success';
   text: string;
+  /** one thing to do about it */
+  action?: { label: string; run: () => void };
 }
 
 /** A document's references, figures / tables and sections (GET /documents/:id/paper-index). */

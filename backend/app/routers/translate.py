@@ -7,10 +7,9 @@ import json
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from ..db import get_db
+from ..db import get_db, lang_of_block, lang_of_doc
 from ..services import translate_worker
 from . import documents
-from ..services.settings_store import load_settings
 
 router = APIRouter(tags=["translate"])
 
@@ -55,9 +54,8 @@ def edit_translation(block_id: int, payload: dict):
     text = payload.get("text")
     if text is None:
         raise HTTPException(400, "text 必填")
-    cfg = load_settings()
-    lang = payload.get("lang") or cfg.get("target_lang") or "zh"
     with get_db() as db:
+        lang = payload.get("lang") or lang_of_block(db, block_id)
         row = db.execute("SELECT id FROM blocks WHERE id=?", (block_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "块不存在")
@@ -160,10 +158,9 @@ def clean_layout(raw) -> dict | None:
 @router.put("/api/blocks/{block_id}/layout")
 def edit_layout(block_id: int, payload: dict):
     """Formatting set in edit mode: size, bold, colour, alignment, position, hidden. null clears it."""
-    cfg = load_settings()
-    lang = payload.get("lang") or cfg.get("target_lang") or "zh"
     layout = clean_layout(payload.get("layout"))
     with get_db() as db:
+        lang = payload.get("lang") or lang_of_block(db, block_id)
         row = db.execute("SELECT id FROM blocks WHERE id=?", (block_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "块不存在")
@@ -188,8 +185,6 @@ def replace_in_translations(doc_id: int, payload: dict):
         raise HTTPException(400, "请输入要查找的文字")
     if len(find) > 500 or len(repl) > 2000:
         raise HTTPException(400, "文字太长")
-    cfg = load_settings()
-    lang = payload.get("lang") or cfg.get("target_lang") or "zh"
     case = bool(payload.get("case_sensitive", True))
     dry = bool(payload.get("dry_run"))
     import re as _re
@@ -200,6 +195,7 @@ def replace_in_translations(doc_id: int, payload: dict):
     with get_db() as db:
         if db.execute("SELECT 1 FROM documents WHERE id=?", (doc_id,)).fetchone() is None:
             raise HTTPException(404, "文档不存在")
+        lang = payload.get("lang") or lang_of_doc(db, doc_id)
         rows = db.execute(
             "SELECT t.block_id, t.text, b.page_no FROM translations t JOIN blocks b ON b.id=t.block_id"
             " WHERE b.doc_id=? AND t.lang=? AND t.text != '' ORDER BY b.page_no, b.order_idx", (doc_id, lang),
@@ -231,7 +227,6 @@ def edit_sentence(block_id: int, idx: int, payload: dict):
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text 必填")
-    cfg = load_settings()
     with get_db() as db:
         blk = db.execute(
             "SELECT b.id, b.text, b.meta_json, d.target_lang FROM blocks b JOIN documents d ON d.id=b.doc_id WHERE b.id=?",
@@ -240,7 +235,7 @@ def edit_sentence(block_id: int, idx: int, payload: dict):
         if blk is None:
             raise HTTPException(404, "块不存在")
         src_text = json.loads(blk["meta_json"] or "{}").get("ph") or blk["text"]
-        lang = payload.get("lang") or blk["target_lang"] or cfg.get("target_lang") or "zh"
+        lang = payload.get("lang") or blk["target_lang"] or "zh"
         rows = db.execute(
             "SELECT idx, src_text, tgt_text FROM sentences WHERE block_id=? ORDER BY idx", (block_id,)
         ).fetchall()

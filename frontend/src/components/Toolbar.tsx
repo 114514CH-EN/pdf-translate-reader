@@ -9,9 +9,9 @@ import { useDocStore } from '../stores/doc';
 import { useTranslationStore } from '../stores/translation';
 import { api } from '../api/client';
 import type { ExportFormat } from '../types';
-import { useSettingsStore } from '../stores/settings';
-import { TOOLBAR_EVENT, resolveShortcuts, type ShortcutAction } from '../lib/shortcuts';
-import { THEMES, type ThemeMode } from '../lib/theme';
+import { translationReady, useSettingsStore } from '../stores/settings';
+import { kb } from '../lib/keyHint';
+import { TOOLBAR_EVENT, type ShortcutAction } from '../lib/shortcuts';
 import { Icon } from './Icon';
 
 const EXPORT_ITEMS: { format: ExportFormat; label: string; suffix: string }[] = [
@@ -94,7 +94,6 @@ function useOneRow(content: string) {
 
 export function Toolbar() {
   const mode = useViewStore((s) => s.mode);
-  const homeOpen = useViewStore((s) => s.homeOpen);
   const setFocusMode = useViewStore((s) => s.setFocusMode);
   const setMode = useViewStore((s) => s.setMode);
   const panes = useViewStore((s) => s.panes);
@@ -118,7 +117,7 @@ export function Toolbar() {
   const zoomOut = useViewStore((s) => s.zoomOut);
   const editMode = useViewStore((s) => s.editMode);
   const setEditMode = useViewStore((s) => s.setEditMode);
-  const setSettingsOpen = useViewStore((s) => s.setSettingsOpen);
+  const openSettings = useViewStore((s) => s.openSettings);
   const toast = useViewStore((s) => s.toast);
 
   const activeId = useDocStore((s) => s.activeId);
@@ -157,6 +156,7 @@ export function Toolbar() {
   const translate = async (action: TranslateAction) => {
     if (!activeId) return;
     setTrOpen(false);
+    if (!(await translationReady())) return;
     if (action === 'polish') {
       try {
         const { job_id } = await api.polish(activeId);
@@ -189,7 +189,7 @@ export function Toolbar() {
             toast(pictures === 'running' ? '认出来的页都翻译过了，剩下的还在识别' : '还没有文字可以翻译：先把扫描页识别成文字', 'info');
             return;
           }
-          toast('全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「强制重新翻译全文」', 'info');
+          toast('全文都已翻译（已翻译且未改动的块会跳过）。需要重新翻译请用「重新翻译全文」', 'info');
           return;
         }
         setPendingEstimate({ est, body });
@@ -300,29 +300,9 @@ export function Toolbar() {
     return () => window.removeEventListener(TOOLBAR_EVENT, on);
   }, []);
 
-  const theme = (useSettingsStore((s) => s.settings.ui?.theme) as ThemeMode | undefined) ?? 'system';
-
-
-  const kb = (a: ShortcutAction) => {
-    const c = resolveShortcuts(useSettingsStore.getState().settings.ui?.shortcuts)[a];
-    return c ? `（${c}）` : '';
-  };
-  const barRef = useOneRow([activeId && !homeOpen, editMode, mode, panes, kind, theme].join());
-  const [themeOpen, setThemeOpen] = useState(false);
-  const themeRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!themeOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (themeRef.current && !themeRef.current.contains(e.target as Node)) setThemeOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [themeOpen]);
-  const pickTheme = (t: ThemeMode) => {
-    const st = useSettingsStore.getState();
-    void st.save({ ui: { ...st.settings.ui, theme: t } });
-    setThemeOpen(false);
-  };
+  // the row is measured again when its look changes
+  const theme = useSettingsStore((s) => s.settings.ui?.theme);
+  const barRef = useOneRow([editMode, mode, panes, kind, theme].join());
 
   return (
     <>
@@ -338,7 +318,7 @@ export function Toolbar() {
         }}
       />
     )}
-    <div ref={barRef} className={`toolbar ${activeId && !homeOpen ? '' : 'is-home'} ${editMode ? 'is-editing' : ''}`}>
+    <div ref={barRef} className={`toolbar${editMode ? ' is-editing' : ''}`}>
       <div className="tb-lead">
       <div className="segmented" role="group" aria-label="视图模式">
         <button
@@ -537,6 +517,16 @@ export function Toolbar() {
             <Choice label="字体" value={book.face} onPick={(face) => setBook({ face })} options={[['sans', '黑体'], ['serif', '宋体']]} />
             <Choice label="宽屏时" value={book.cols} onPick={(cols) => setBook({ cols })} options={[['auto', '两栏'], ['one', '一栏']]} />
             <p className="look-hint">电子书：在「逐句对照」里只看「译文」，再打开翻页。字号用工具栏的 − 和 + 调。</p>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setLookOpen(false);
+                openSettings('reading');
+              }}
+            >
+              全部阅读设置
+            </button>
           </div>
         )}
       </div>
@@ -573,10 +563,10 @@ export function Toolbar() {
                 只翻译本页<span className="menu-kbd">{kb('translatePage').slice(1, -1)}</span>
               </button>
               <button type="button" className="menu-item" onClick={() => void translate('page_force')}>
-                强制重新翻译本页
+                重新翻译本页
               </button>
               <button type="button" className="menu-item" onClick={() => void translate('doc_force')}>
-                强制重新翻译全文
+                重新翻译全文
               </button>
               <div className="menu-sep" />
               <button type="button" className="menu-item" onClick={() => void translate('polish')}>
@@ -603,11 +593,11 @@ export function Toolbar() {
           className={`btn ${editMode ? 'active' : ''}`}
           aria-pressed={editMode}
           disabled={!activeId}
-          title={`编辑译文${kb('toggleEdit')}`}
+          title={`编辑原文和译文：改字、改格式、加文本框和图片${kb('toggleEdit')}`}
           onClick={() => setEditMode(!editMode)}
         >
           <Icon name="edit" />
-          <span className={editMode ? undefined : 'btn-label'}>{editMode ? '完成编辑' : '编辑译文'}</span>
+          <span className={editMode ? undefined : 'btn-label'}>{editMode ? '完成编辑' : '编辑'}</span>
         </button>
         <div className="export-menu" ref={exportRef}>
           <button
@@ -639,57 +629,13 @@ export function Toolbar() {
         <span className="tb-gap" />
         <button
           type="button"
-          className="icon-btn bordered needs-doc"
+          className="icon-btn bordered"
           title={`专注阅读：只留下两页纸${kb('focusMode')}`}
           aria-label="专注阅读"
           disabled={!activeId}
           onClick={() => setFocusMode(true)}
         >
           <Icon name="focus" />
-        </button>
-        <div className="export-menu" ref={themeRef}>
-          <button
-            type="button"
-            className="icon-btn bordered"
-            title="界面风格"
-            aria-label="界面风格"
-            aria-expanded={themeOpen}
-            {...press(() => setThemeOpen(!themeOpen))}
-          >
-            <Icon name="palette" />
-          </button>
-          {themeOpen && (
-            <div className="menu theme-menu" role="menu">
-              {THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`theme-item ${theme === t.id ? 'current' : ''}`}
-                  onClick={() => pickTheme(t.id)}
-                >
-                  <span className="theme-swatch" aria-hidden="true">
-                    {t.swatch.map((c, i) => (
-                      <i key={i} style={{ background: c }} />
-                    ))}
-                  </span>
-                  <span className="theme-name">
-                    {t.name}
-                    <small>{t.note}</small>
-                  </span>
-                  {theme === t.id && <Icon name="check" size={14} />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          className="icon-btn bordered"
-          title={`设置${kb('openSettings')}`}
-          aria-label="设置"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Icon name="settings" />
         </button>
       </div>
     </div>

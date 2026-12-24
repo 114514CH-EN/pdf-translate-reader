@@ -812,6 +812,19 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - 实测（1600×900，无显卡的机器）：停在一张卡片上时主线程每秒 0–10 ms，打开约 0.16 秒。显卡的占用没有测过。
 - 测试：`tools/e2e/review.js` 54 项，九个主题各走三张卡片：标记数、那一周的数字、撤销、连续天数、文档、去掉背景。
 
+### M79 把每个页面和设置理顺 + v1.27.0（2026-12-24）✅
+
+- 起因：「继续更新，包括所有页面的逻辑性和设置等页面的逻辑性」。先走了一遍每个页面、菜单和设置项，列出不合逻辑的地方，再一起改。
+- **设置自己保存**：`stores/settings.ts` 的 `change(patch)` 立刻显示、450 ms 后只发改过的字段；`save()` 马上发；`chooseProvider`、`setKey` 单独走。没读到设置之前不写（`send` 里先 `load`）；关窗口、关网页（`pagehide` + `keepalive`）都会把没发的发掉。文字框（`parts.tsx` 的 `TextField`）在离开、回车或窗口关掉时才算数，Esc 先撤回输入。
+- **设置窗口**：`components/settings/`。`SettingsWindow.tsx` 是目录、搜索（`FINDABLE`：页、行、名字、别的说法）和保存状态；一页一个组件；一行 = `Row`，`id` 同时是搜索和 `openSettings(页, 行)` 的落点。新加一项设置：写一个 `Row`，在 `FINDABLE` 里加一条；`tools/e2e/settings.js` 会检查每条搜得到的都真的在。
+- **每个服务商一份资料**：`settings_store.use_provider` 换服务商时把当前的地址、模型、Key 收进 `profiles`，拿出新那家的（没有就用预设，Key 为空）；`profile_of` 给「拉取模型」「测试」用。`_key_holders` 列出所有带 Key 的地方，加密、解密、迁移都走它。
+- **目标语言归文档**：`documents.target_lang` 才算数，设置里的只给新文档。`db.lang_of_doc` / `lang_of_block`；以前改译文、导出、查找替换用的是设置里的语言，换了语言之后改的译文会存错地方。
+- **文档**：`PUT /api/documents/{id}`（改名、换语言）。删除先从界面消失，8 秒后才真的删（`stores/doc.ts` 的 `leaving`），期间可以撤销。右键菜单和「⋯」是同一个 `library/DocMenu.tsx`。
+- **备份恢复**：`backup.restore`：先检查备份是好的、没有任务在跑，再给现在的存一份，然后用 SQLite 的备份接口写回去；设置保持现在的（`glossary_rev` 跟着备份走）；`sqlite_sequence` 取两边较大的，免得新文档用到旧文件夹；文件已经不在的文档不恢复，页数对不上的会说出来。
+- **顶栏**：`DocumentTabs`（去处、标签、＋、主题、设置），`AddMenu.tsx` 是所有添加入口，`lib/addDocs.ts` 是背后的动作。工具栏只剩和文档有关的；首页盖住整张桌面（`.desk`），下面的东西大小不变，回来时不用重新排。
+- 提示可以带一个按钮（`toast(text, kind, { label, run })`）。「还没有设置」统一由 `lib/needsSetup.ts` 判断。
+- 测试：`backend/tests/test_settings_and_library.py` 9 项；`tools/e2e/settings.js` 57 项。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）

@@ -74,7 +74,7 @@ def test_refusals_are_explained(service, code, words, hopeless):
 
 def test_web_page_instead_of_a_model(service):
     service["reply"] = lambda n, b: (200, {"Content-Type": "text/html"}, "<html>login</html>")
-    with pytest.raises(llm.ModelReplyError, match="Base URL"):
+    with pytest.raises(llm.ModelReplyError, match="接口地址"):
         ask(service)
 
 

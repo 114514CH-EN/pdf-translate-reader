@@ -46,19 +46,18 @@ export interface Group {
   /** undefined: not grouped; 0: no week */
   week?: number;
   docs: DocumentRow[];
-  last: boolean;
 }
 
 /** A course is shown week by week, its handouts in the order of their names. */
 export function groupsOf(docs: DocumentRow[], course: Course | null, byWeek: boolean): Group[] {
-  if (!course || !byWeek) return [{ key: 'all', docs, last: true }];
+  if (!course || !byWeek) return [{ key: 'all', docs }];
   const by = new Map<number, DocumentRow[]>();
   for (const d of docs) by.set(d.week ?? 0, [...(by.get(d.week ?? 0) ?? []), d]);
   const weeks = [...by.keys()].sort((a, b) => (a || 999) - (b || 999));
-  if (!weeks.length) return [{ key: 'all', docs: [], last: true }];
+  if (!weeks.length) return [{ key: 'all', docs: [] }];
   // nothing says which week: a heading over everything would only be in the way
-  if (weeks.length === 1 && weeks[0] === 0) return [{ key: 'all', docs: [...docs].sort((a, b) => natural.compare(a.title, b.title)), last: true }];
-  return weeks.map((w, i) => ({ key: `w${w}`, week: w, docs: by.get(w)!.sort((a, b) => natural.compare(a.title, b.title)), last: i === weeks.length - 1 }));
+  if (weeks.length === 1 && weeks[0] === 0) return [{ key: 'all', docs: [...docs].sort((a, b) => natural.compare(a.title, b.title)) }];
+  return weeks.map((w) => ({ key: `w${w}`, week: w, docs: by.get(w)!.sort((a, b) => natural.compare(a.title, b.title)) }));
 }
 
 /** "10-12 至 10-18", and whether today is in it. */
@@ -110,7 +109,7 @@ export function ShelfTabs({ dropProps, over }: Pick<ReturnType<typeof useDocDrop
       onClick={() => setShelf(id)}
       {...(where ? dropProps(`shelf:${id}`, where) : {})}
     >
-      <span className="shelf-name">{label}</span>
+      <span className={`shelf-name${typeof id === 'number' ? '' : ' is-ours'}`}>{label}</span>
       <small>{n}</small>
     </button>
   );
@@ -165,6 +164,7 @@ export function PickBar({ picked, all, onPick, onDone }: { picked: Set<string>; 
   const documents = useDocStore((s) => s.documents);
   const ids = [...picked];
   const every = all.length > 0 && all.every((id) => picked.has(id));
+  const remove = useDocStore((s) => s.deleteDocuments);
   const inCourse = ids.length > 0 && ids.every((id) => documents.find((d) => String(d.id) === id)?.course_id);
   return (
     <div className="pick-bar" role="toolbar" aria-label="整理文档">
@@ -208,6 +208,18 @@ export function PickBar({ picked, all, onPick, onDone }: { picked: Set<string>; 
         ))}
         <option value="none">不标</option>
       </select>
+      <button
+        type="button"
+        className="btn btn-sm btn-danger"
+        disabled={!ids.length}
+        title="连同译文、笔记、术语和复习卡片；删错了可以马上撤销"
+        onClick={() => {
+          remove(ids);
+          onPick(new Set());
+        }}
+      >
+        删除
+      </button>
       <button type="button" className="btn btn-primary btn-sm" onClick={onDone}>
         完成
       </button>

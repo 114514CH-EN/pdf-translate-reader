@@ -7,7 +7,7 @@ import re
 from collections import Counter
 from typing import AsyncIterator
 
-from ..db import get_db
+from ..db import get_db, lang_of_doc
 from .glossary_scope import FOR_DOC, RANK
 from .llm_client import chat_completion, chat_completion_stream, has_credentials
 from .settings_store import load_settings
@@ -30,6 +30,13 @@ def _tokens(text: str) -> list[str]:
             toks.append(run)
         toks.extend(run[i:i + 2] for i in range(len(run) - 1))
     return toks
+
+
+def _doc_lang(doc_id: int | None) -> str | None:
+    if not doc_id:
+        return None
+    with get_db() as db:
+        return lang_of_doc(db, doc_id)
 
 
 def retrieve_blocks(doc_id: int, query: str, k: int = 8, lang: str = "zh") -> list[dict]:
@@ -96,20 +103,21 @@ def assistant_settings(doc_id: int | None = None, purpose: str = "assistant") ->
     base = load_settings()
     a = assistant_config()
     if a.get("provider") in ("custom", "ollama", "lmstudio") and not (a.get("base_url") or "").strip():
-        raise AssistantNotConfigured("阅读助手尚未配置：请在 设置 → 阅读助手 里填写 Base URL 和模型（本地 AI 可以不填 Key）")
+        raise AssistantNotConfigured("阅读助手还没有设置：请在 设置 → 阅读助手 里填写接口地址和模型（本地 AI 可以不填 Key）")
     if not has_credentials(a):
-        raise AssistantNotConfigured("阅读助手尚未配置：请在 设置 → 阅读助手 API 里单独填写服务商、API Key 和模型")
+        raise AssistantNotConfigured("阅读助手还没有设置：请在 设置 → 阅读助手 里填写 API Key")
     from .llm_client import PRESETS
 
     preset = PRESETS.get(a.get("provider") or "", {})
     if not (a.get("model") or preset.get("default_model")):
-        raise AssistantNotConfigured("阅读助手还没有填写模型名：请在 设置 → 阅读助手 → 模型 里填写（可先点「保存并测试」拉取可用模型列表）")
+        raise AssistantNotConfigured("阅读助手还没有选模型：请在 设置 → 阅读助手 里选择")
     return {
         "provider": a.get("provider"),
         "base_url": a.get("base_url") or preset.get("base_url") or "",
         "model": a.get("model") or preset.get("default_model") or "",
         "api_key": a.get("api_key"),
-        "target_lang": a.get("reply_lang") or base.get("target_lang") or "zh",
+        # without a language of its own it answers in the one the document is translated into
+        "target_lang": a.get("reply_lang") or _doc_lang(doc_id) or base.get("target_lang") or "zh",
         "temperature": float(a.get("temperature") or 0.3),
         "max_tokens": int(a.get("max_tokens") or 2048),
         "context_chars": int(a.get("context_chars") or 12000),
@@ -318,7 +326,7 @@ async def stream_chat(
     from .prompts import TARGET_NAMES
 
     cfg = assistant_settings(doc_id)
-    lang = load_settings().get("target_lang") or "zh"
+    lang = _doc_lang(doc_id) or "zh"
     reader_lang = TARGET_NAMES.get(cfg["target_lang"], "Simplified Chinese")
     query = " ".join(x for x in (message, quote or "") if x)
     hits = retrieve_blocks(doc_id, query, k=8, lang=lang)
@@ -465,9 +473,9 @@ async def lookup(doc_id: int, text: str, page_no: int | None, mode: str = "auto"
 
     base = load_settings()
     if not has_credentials(base):
-        raise ValueError("翻译 API 尚未配置（设置 → 翻译 API）")
+        raise ValueError("翻译服务还没有设置：请在 设置 → 翻译 里填写 API Key")
     cfg = {**base, "_purpose": "lookup", "_doc_id": doc_id}
-    lang = base.get("target_lang") or "zh"
+    lang = _doc_lang(doc_id) or base.get("target_lang") or "zh"
     tgt = TARGET_NAMES.get(lang, "Simplified Chinese")
     text = re.sub(r"\s+", " ", text).strip()[:1500]
     context = ""

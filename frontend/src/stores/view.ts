@@ -3,7 +3,7 @@ import { adapterOf } from '../lib/paneAdapter';
 import type { TurnStyle } from '../lib/turn';
 import type { SidebarTab, ToastItem, ViewMode } from '../types';
 
-export type SettingsTab = 'translate' | 'assistant' | 'usage' | 'ui' | 'data';
+export type SettingsTab = 'look' | 'reading' | 'keys' | 'review' | 'pet' | 'translate' | 'assistant' | 'usage' | 'data' | 'about';
 /** which reading panes are shown: the original, both side by side, or the translation */
 export type Panes = 'src' | 'both' | 'tgt';
 
@@ -12,6 +12,8 @@ const THUMBS_KEY = 'pdftr.thumbs';
 const PAGED_KEY = 'pdftr.paged';
 const TURN_KEY = 'pdftr.turn';
 const BOOK_KEY = 'pdftr.book';
+const MODE_KEY = 'pdftr.mode';
+const START_KEY = 'pdftr.start';
 
 /** How the e-book view sets its text. */
 export interface BookType {
@@ -89,6 +91,22 @@ function readingSpot(): { page: number; frac: number } | null {
   }
   return null;
 }
+function readMode(): ViewMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'flow' ? 'flow' : 'page';
+  } catch {
+    return 'page';
+  }
+}
+/** What the program shows when it is started: the document read last, or the home page. */
+export type StartWith = 'last' | 'home';
+function readStart(): StartWith {
+  try {
+    return localStorage.getItem(START_KEY) === 'home' ? 'home' : 'last';
+  } catch {
+    return 'last';
+  }
+}
 function readPanes(): Panes {
   try {
     const v = localStorage.getItem(PANES_KEY);
@@ -117,6 +135,12 @@ interface ViewState {
   sidebarTab: SidebarTab;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
+  /** the row of that page to point at (its id), when it was looked for or linked to */
+  settingsRow: string;
+  startWith: StartWith;
+  setStartWith: (s: StartWith) => void;
+  /** a newer release, once the daily look has found one */
+  newVersion: string;
   searchOpen: boolean;
   /** Block briefly outlined in both panes (search result / jump target). */
   flashBlockId: string | null;
@@ -176,17 +200,20 @@ interface ViewState {
   setSidebarOpen: (on: boolean) => void;
   setSidebarTab: (tab: SidebarTab) => void;
   setSettingsOpen: (on: boolean) => void;
-  openSettings: (tab?: SettingsTab) => void;
+  openSettings: (tab?: SettingsTab, row?: string) => void;
   setSearchOpen: (on: boolean) => void;
   flashBlock: (id: string | null) => void;
   setHoverBlock: (id: string | null) => void;
   setLeftPanePct: (pct: number) => void;
   requestPageNav: (page: number, frac?: number) => void;
-  toast: (text: string, kind?: ToastItem['kind']) => void;
+  /** `action`: one button on it; it then stays a little longer */
+  toast: (text: string, kind?: ToastItem['kind'], action?: ToastItem['action']) => number;
   dismissToast: (id: number) => void;
 }
 
 let toastSeq = 1;
+/** how long a message with a button stays (撤销 has to be reachable) */
+export const TOAST_WITH_ACTION = 8000;
 
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 function stepZoom(z: number, dir: 1 | -1): number {
@@ -195,7 +222,7 @@ function stepZoom(z: number, dir: 1 | -1): number {
 }
 
 export const useViewStore = create<ViewState>((set, get) => ({
-  mode: 'page',
+  mode: readMode(),
   currentPage: 1,
   pageCount: 0,
   zoom: 1,
@@ -211,7 +238,14 @@ export const useViewStore = create<ViewState>((set, get) => ({
   setHomeOpen: (on) => set({ homeOpen: on }),
   sidebarTab: 'assistant',
   settingsOpen: false,
-  settingsTab: 'translate',
+  settingsTab: 'look',
+  settingsRow: '',
+  startWith: readStart(),
+  setStartWith: (startWith) => {
+    set({ startWith });
+    store(START_KEY, startWith);
+  },
+  newVersion: '',
   searchOpen: false,
   openAt: null,
   flashBlockId: null,
@@ -280,7 +314,10 @@ export const useViewStore = create<ViewState>((set, get) => ({
   toasts: [],
   pageNavSeq: 0,
 
-  setMode: (mode) => set({ mode }),
+  setMode: (mode) => {
+    set({ mode });
+    store(MODE_KEY, mode);
+  },
   setPage: (page) => {
     const { pageCount } = get();
     const clamped = pageCount > 0 ? Math.min(Math.max(1, page), pageCount) : Math.max(1, page);
@@ -300,7 +337,7 @@ export const useViewStore = create<ViewState>((set, get) => ({
   setSidebarOpen: (on) => set({ sidebarOpen: on }),
   setSidebarTab: (tab) => set({ sidebarTab: tab, sidebarOpen: true }),
   setSettingsOpen: (on) => set({ settingsOpen: on }),
-  openSettings: (tab) => set({ settingsOpen: true, ...(tab ? { settingsTab: tab } : {}) }),
+  openSettings: (tab, row = '') => set({ settingsOpen: true, settingsRow: row, ...(tab ? { settingsTab: tab } : {}) }),
   setSearchOpen: (on) => set({ searchOpen: on }),
   flashBlock: (id) => {
     const seq = get().flashSeq + 1;
@@ -314,10 +351,12 @@ export const useViewStore = create<ViewState>((set, get) => ({
     get().setPage(page);
     set({ pageNavSeq: get().pageNavSeq + 1, navPage: get().currentPage, navFrac: Math.min(Math.max(frac, 0), 1) });
   },
-  toast: (text, kind = 'info') => {
+  toast: (text, kind = 'info', action) => {
     const id = toastSeq++;
-    set({ toasts: [...get().toasts, { id, kind, text }] });
-    window.setTimeout(() => get().dismissToast(id), kind === 'error' ? 6000 : 3500);
+    // the same thing said again replaces itself instead of piling up
+    set({ toasts: [...get().toasts.filter((t) => t.text !== text), { id, kind, text, action }] });
+    window.setTimeout(() => get().dismissToast(id), action ? TOAST_WITH_ACTION : kind === 'error' ? 6000 : 3500);
+    return id;
   },
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));

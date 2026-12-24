@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { Section } from './settings/parts';
 
 /**
- * 设置 → 数据与安全 → 软件更新.
+ * 设置 → 关于与更新.
  *
  * The backend asks GitHub for the latest release. The packaged Windows app can
  * download it and restart into it by itself; a source checkout gets a link to
@@ -125,9 +126,8 @@ export default function UpdateCard() {
   const pct = job && job.total > 0 ? Math.min(100, Math.round((job.done / job.total) * 100)) : 0;
 
   return (
-    <fieldset className="fieldset">
-      <legend>软件更新</legend>
-      <p className="fieldset-hint">
+    <Section title="软件更新">
+      <p className="set-update-now" data-row="update">
         当前版本 {info?.current ? `v${info.current}` : '…'}
         {info && !info.newer && info.latest && '，已经是最新版本。'}
         {info?.newer && (
@@ -142,7 +142,7 @@ export default function UpdateCard() {
           </>
         )}
       </p>
-      {info?.failed && <p className="fieldset-hint warn">上一次更新没有完成，程序文件已恢复原样，可以再试一次。</p>}
+      {info?.failed && <p className="set-result is-bad">上一次更新没有完成，程序文件已恢复原样，可以再试一次。</p>}
       {info?.newer && info.notes && (
         <details className="update-notes">
           <summary>v{info.latest} 更新了什么</summary>
@@ -162,25 +162,25 @@ export default function UpdateCard() {
         </div>
       )}
       {(error || job?.state === 'error') && (
-        <p className="fieldset-hint warn" role="alert">
+        <p className="set-result is-bad" role="alert">
           {error || job?.error}
         </p>
       )}
-      <div className="card-actions">
+      <div className="set-test">
         {info?.newer && info.can_install && (
-          <button type="button" className="btn btn-sm btn-primary" disabled={!!working} onClick={() => void install()}>
+          <button type="button" className="btn btn-primary" disabled={!!working} onClick={() => void install()}>
             {working ? '更新中…' : `下载并更新到 v${info.latest}`}
           </button>
         )}
         {info?.newer && !info.can_install && (
-          <a className="btn btn-sm btn-primary" href={info.page} target="_blank" rel="noreferrer">
+          <a className="btn btn-primary" href={info.page} target="_blank" rel="noreferrer">
             打开下载页面
           </a>
         )}
-        <button type="button" className="btn btn-sm" disabled={checking || !!working} onClick={() => void check(true)}>
+        <button type="button" className="btn" disabled={checking || !!working} onClick={() => void check(true)}>
           {checking ? '检查中…' : '检查更新'}
         </button>
       </div>
-    </fieldset>
+    </Section>
   );
 }

@@ -118,7 +118,9 @@ def summary(cfg: dict, days: int = 30) -> dict:
         g["cost"] = None if c is None or g["cost"] is None else g["cost"] + c
     docs: dict[int, dict] = {}
     for r in by_doc:
-        d = docs.setdefault(r["doc_id"], {"doc_id": r["doc_id"], "title": r["title"] or "（已删除）",
+        # what deleted documents used is one row, not a list of nameless ones
+        gone = r["title"] is None
+        d = docs.setdefault(0 if gone else r["doc_id"], {"doc_id": 0 if gone else r["doc_id"], "title": r["title"] or "",
                                           "tokens": 0, "cost": 0.0})
         d["tokens"] += (r["pt"] or 0) + (r["ct"] or 0)
         c = cost(cfg, r["model"], r["pt"] or 0, r["ct"] or 0, r["hit"] or 0, bool(r["peak"]))
@@ -133,5 +135,5 @@ def summary(cfg: dict, days: int = 30) -> dict:
         "total_cost": sum(priced) if priced else None,
         "peak_now": is_peak(cfg),
         "by_day": [{"date": r["d"], "tokens": r["t"] or 0} for r in by_day],
-        "by_doc": sorted(docs.values(), key=lambda d: -d["tokens"]),
+        "by_doc": sorted(docs.values(), key=lambda d: (d["doc_id"] == 0, -d["tokens"])),
     }

@@ -30,6 +30,18 @@ def get_db():
         conn.close()
 
 
+def lang_of_doc(db: sqlite3.Connection, doc_id: int) -> str:
+    """The language a document is translated into. It belongs to the document: the setting only
+    decides what new ones start with, so changing it never hides or splits existing translations."""
+    row = db.execute("SELECT target_lang FROM documents WHERE id=?", (doc_id,)).fetchone()
+    return (row["target_lang"] if row else None) or "zh"
+
+
+def lang_of_block(db: sqlite3.Connection, block_id: int) -> str:
+    row = db.execute("SELECT d.target_lang FROM blocks b JOIN documents d ON d.id=b.doc_id WHERE b.id=?", (block_id,)).fetchone()
+    return (row["target_lang"] if row else None) or "zh"
+
+
 def init_db() -> None:
     try:
         # …and with a write-ahead log, reading never waits for a writer at all

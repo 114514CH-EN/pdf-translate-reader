@@ -70,6 +70,11 @@ def busy(doc_id: int) -> bool:
 
 
 # ------------------------------------------------------------------ from outside
+def any_running() -> bool:
+    with _lock:
+        return any(not j.stop for j in _jobs.values())
+
+
 def look(doc_id: int, pages: list[int], start_it: bool) -> None:
     """A new document: remember which of its pages are scans, and begin."""
     scan.save_state(_dir(doc_id), {"pages": pages, "on": start_it})

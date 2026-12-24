@@ -5,7 +5,7 @@ import asyncio
 import re
 from collections import Counter
 
-from ..db import get_db
+from ..db import get_db, lang_of_doc
 from . import prompts
 from .glossary_scope import FOR_DOC
 from .llm_client import chat_completion, explain_error
@@ -48,7 +48,8 @@ def _sample_document(doc_id: int) -> tuple[str, list[str], str | None]:
 
 async def run_extract_terms(job_id: int, doc_id: int) -> None:
     cfg = {**load_settings(), "_purpose": "glossary", "_doc_id": doc_id}
-    target_lang = cfg.get("target_lang") or "zh"
+    with get_db() as db:
+        target_lang = lang_of_doc(db, doc_id)
     sample, _top, domain = _sample_document(doc_id)
     try:
         messages = prompts.build_term_messages(sample, target_lang, domain)

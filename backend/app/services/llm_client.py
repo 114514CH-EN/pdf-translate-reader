@@ -79,7 +79,7 @@ class ModelReplyError(RuntimeError):
     """The service answered, but not with something usable; the message is for the reader."""
 
 
-NOT_A_MODEL = "这个地址返回的不是模型的回答。请检查设置里的 Base URL（通常以 /v1 结尾）"
+NOT_A_MODEL = "这个地址返回的不是模型的回答。请检查设置里的接口地址（通常以 /v1 结尾）"
 MAX_RETRY_AFTER = 90  # seconds: told to come back later than this, waiting would only look stuck
 
 
@@ -92,13 +92,13 @@ def explain_error(e: BaseException) -> str:
     if isinstance(e, openai.APITimeoutError):
         return "模型服务太久没有回应。可能是对方繁忙，稍后再试"
     if isinstance(e, openai.APIConnectionError):
-        return "连不上模型服务。请检查网络、代理，以及设置里的 Base URL"
+        return "连不上模型服务。请检查网络、代理，以及设置里的接口地址"
     status = getattr(e, "status_code", None)
     text = {
         401: "API Key 无效或已过期，请在设置里检查",
         402: "账户余额不足，请到模型服务商那里充值",
         403: "这个 API Key 没有权限，或请求被服务商拒绝",
-        404: "找不到这个模型或地址，请检查设置里的模型名和 Base URL",
+        404: "找不到这个模型或地址，请检查设置里的模型和接口地址",
         429: "请求太频繁，或额度已用完。稍后再试，或检查服务商的额度",
     }.get(status or 0)
     if text is None and status is not None and status >= 500:
@@ -245,7 +245,7 @@ async def chat_completion_stream(
                 parts.append(delta.content)
                 yield delta.content
         if not parts:  # an answer that never came used to look like a finished, blank one
-            raise ModelReplyError("模型只给出了思考过程，没有写出回答，请重试" if thought else "模型返回了空内容，请重试或检查设置里的 Base URL")
+            raise ModelReplyError("模型只给出了思考过程，没有写出回答，请重试" if thought else "模型返回了空内容，请重试或检查设置里的接口地址")
     finally:  # also when the reader stops the stream early
         _record(cfg, messages, "".join(parts), usage)
         await client.close()
@@ -282,7 +282,7 @@ def list_models(cfg: dict) -> dict:
     except Exception as e:
         status = getattr(e, "status_code", None)
         hint = {401: "API Key 无效、过期或没有填写", 403: "这个 Key 没有权限查看模型列表",
-                404: "这个地址没有模型列表接口（检查 Base URL 是否以 /v1 结尾），可以手动填写模型名"}.get(status, "")
+                404: "这个地址没有模型列表接口（检查接口地址是否以 /v1 结尾），可以手动填写模型名"}.get(status, "")
         msg = f"{type(e).__name__}: {str(e)[:200]}"
         return {"ok": False, "models": [], "error": f"{hint}（{msg}）" if hint else msg}
     finally:

@@ -8,8 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from ..db import get_db
-from ..services.settings_store import load_settings
+from ..db import get_db, lang_of_doc
 
 router = APIRouter(prefix="/api/documents/{doc_id}/export", tags=["export"])
 
@@ -17,9 +16,8 @@ router = APIRouter(prefix="/api/documents/{doc_id}/export", tags=["export"])
 @router.post("")
 def export_document(doc_id: int, payload: dict):
     fmt = payload.get("format") or "pdf_translated"
-    cfg = load_settings()
-    lang = payload.get("lang") or cfg.get("target_lang") or "zh"
     with get_db() as db:
+        lang = payload.get("lang") or lang_of_doc(db, doc_id)
         doc = db.execute("SELECT title FROM documents WHERE id=?", (doc_id,)).fetchone()
     if doc is None:
         raise HTTPException(404, "文档不存在")

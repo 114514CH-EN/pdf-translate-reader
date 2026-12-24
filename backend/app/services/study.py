@@ -8,8 +8,7 @@ import json
 import random
 import re
 
-from ..db import get_db
-from ..services.settings_store import load_settings
+from ..db import get_db, lang_of_doc
 from .assistant import assistant_settings
 from .llm_client import ModelReplyError, chat_completion
 from .prompts import TARGET_NAMES
@@ -35,9 +34,9 @@ def _tex(v) -> str:
 
 
 def page_text(doc_id: int, page_no: int, budget: int = 9000) -> str:
-    lang = load_settings().get("target_lang") or "zh"
     out, used = [], 0
     with get_db() as db:
+        lang = lang_of_doc(db, doc_id)
         for r in db.execute(
             "SELECT b.type, b.text, t.text AS tr FROM blocks b LEFT JOIN translations t ON t.block_id=b.id AND t.lang=?"
             " WHERE b.doc_id=? AND b.page_no=? AND b.type!='image' ORDER BY b.order_idx", (lang, doc_id, page_no)

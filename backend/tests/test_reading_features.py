@@ -55,7 +55,7 @@ def test_assistant_needs_its_own_api(client):
     c, doc_id = client
     c.put("/api/settings", json={"assistant": {"clear_api_key": True, "provider": "deepseek", "base_url": "", "model": ""}})
     r = c.get(f"/api/documents/{doc_id}/summary")
-    assert r.status_code == 400 and "尚未配置" in r.json()["detail"]  # never falls back to the translation API
+    assert r.status_code == 400 and "还没有设置" in r.json()["detail"]  # never falls back to the translation API
     a = c.put("/api/settings", json={"assistant": {"copy_from_translation": True, "model": "m-asst"}}).json()["assistant"]
     assert a["configured"] and a["model"] == "m-asst" and a["api_key_masked"]
     assert c.get(f"/api/documents/{doc_id}/summary").json()["questions"] == ["问题一？"]

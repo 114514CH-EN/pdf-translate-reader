@@ -10,7 +10,7 @@
  *
  * While dragged it hangs from the pointer and swings like a pendulum.
  *
- * Both are switched in 设置 → 界面 → 桌宠 (and in the pet's right-click menu) and
+ * Both are switched in 设置 → 小页 (and in the pet's right-click menu) and
  * kept per browser in localStorage. With both off the pet just drops back down as
  * before. "Reduce motion" in the OS turns the default off.
  */

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { api, ApiError } from '../api/client';
 import type { DocDetail, DocumentRow, PaperInfo } from '../types';
-import { useViewStore } from './view';
+import { useTranslationStore } from './translation';
+import { TOAST_WITH_ACTION, useViewStore } from './view';
 
 const OPEN_KEY = 'pdftr.openTabs';
 
@@ -46,7 +47,10 @@ interface DocState {
   uploadFile: (file: File, courseId?: number | null) => Promise<string | null>;
   /** download a found paper's PDF and open it (an already imported paper just opens); throws on failure */
   importPaper: (paper: PaperInfo) => Promise<void>;
-  deleteDocument: (id: string) => Promise<void>;
+  /** gone from the shelf at once, from the disk when the message with 撤销 has gone */
+  deleteDocuments: (ids: string[]) => void;
+  /** another name, or another language to translate into */
+  changeDocument: (id: string, change: { title?: string; target_lang?: string }) => Promise<void>;
   setActive: (id: string | null) => void;
   patchDetail: (patch: Partial<DocDetail>) => void;
 }
@@ -56,6 +60,10 @@ function errMsg(e: unknown): string {
   if (e instanceof Error) return e.message;
   return String(e);
 }
+
+/** Deleted, but the message with 撤销 is still there: not shown, and not gone yet. */
+const leaving = new Map<string, () => void>();
+const present = (rows: DocumentRow[]) => (leaving.size ? rows.filter((d) => !leaving.has(String(d.id))) : rows);
 
 export const useDocStore = create<DocState>((set, get) => ({
   documents: [],
@@ -69,7 +77,7 @@ export const useDocStore = create<DocState>((set, get) => ({
   async loadDocuments() {
     set({ loading: true, error: null });
     try {
-      const documents = await api.listDocuments();
+      const documents = present(await api.listDocuments());
       const ids = new Set(documents.map((d) => String(d.id)));
       const stored = readOpen();
       // first run (nothing remembered yet): open the most recent document
@@ -86,11 +94,11 @@ export const useDocStore = create<DocState>((set, get) => ({
   },
 
   async openDocument(id) {
+    leaving.get(String(id))?.(); // opened from a search result while it was on its way out: it stays
     // reset paging *before* panes re-render for the new doc (child effects run
     // before App's, so they would otherwise request the old doc's page range)
     if (get().activeId !== id) useViewStore.setState({ currentPage: 1, pageCount: 0 });
     get().ensureOpen(id);
-    useViewStore.setState({ homeOpen: false }); // going to a document leaves the home page
     set({ activeId: id, error: null });
     try {
       const detail = await api.getDocument(id);
@@ -136,8 +144,11 @@ export const useDocStore = create<DocState>((set, get) => ({
     if (String(activeId) === sid) {
       // activate the neighbouring tab, or show the empty state
       const next = rest[idx] ?? rest[idx - 1] ?? null;
-      if (next) get().setActive(next);
-      else set({ activeId: null, detail: null });
+      if (next) {
+        const { homeOpen } = useViewStore.getState();
+        get().setActive(next);
+        useViewStore.setState({ homeOpen }); // a tab closed from the home page: one stays there
+      } else set({ activeId: null, detail: null });
     }
   },
 
@@ -146,6 +157,7 @@ export const useDocStore = create<DocState>((set, get) => ({
     try {
       const { doc_id } = await api.createBlank(title);
       await get().loadDocuments();
+      useViewStore.setState({ homeOpen: false });
       await get().openDocument(String(doc_id));
       useViewStore.getState().setEditMode(true); // an empty document is there to be written in
       set({ uploading: false });
@@ -162,7 +174,8 @@ export const useDocStore = create<DocState>((set, get) => ({
       if (warning) useViewStore.getState().toast(warning, 'error');
       else if (converted_by) useViewStore.getState().toast(`已用 ${converted_by} 转成 PDF`, 'success');
       await get().loadDocuments();
-      await get().openDocument(doc_id);
+      useViewStore.setState({ homeOpen: false });
+      await get().openDocument(String(doc_id));
       set({ uploading: false });
       return doc_id;
     } catch (e) {
@@ -177,17 +190,64 @@ export const useDocStore = create<DocState>((set, get) => ({
     if (warning) view.toast(warning, 'error');
     else view.toast(existing ? '这篇论文已经在文档库里，已为你打开' : `已导入：${paper.title}`, 'success');
     await get().loadDocuments();
+    useViewStore.setState({ homeOpen: false });
     await get().openDocument(String(doc_id));
   },
 
-  async deleteDocument(id) {
-    try {
-      await api.deleteDocument(id);
-      get().closeDocument(id);
-      await get().loadDocuments();
-      useViewStore.getState().toast('文档已删除', 'success');
-    } catch (e) {
-      set({ error: errMsg(e) });
+  deleteDocuments(all) {
+    const ids = all.map(String).filter((id) => !leaving.has(id));
+    const rows = get().documents.filter((d) => ids.includes(String(d.id)));
+    if (!rows.length) return;
+    const view = useViewStore.getState();
+    const tabs = get().openIds;
+    const { activeId: wasActive } = get();
+    const wasHome = view.homeOpen;
+    let since: string | null = null; // what was shown instead
+    const back = () => {
+      window.clearTimeout(timer);
+      for (const id of ids) leaving.delete(id);
+      view.dismissToast(toast);
+      // where they were: on the shelf and among the tabs
+      const now = get().openIds;
+      const openIds = [...tabs.filter((id) => now.includes(id) || ids.includes(id)), ...now.filter((id) => !tabs.includes(id))];
+      set({ openIds });
+      writeOpen(openIds);
+      void get().loadDocuments();
+      if (wasActive && ids.includes(String(wasActive)) && get().activeId === since) {
+        get().setActive(wasActive);
+        useViewStore.setState({ homeOpen: wasHome });
+      }
+    };
+    for (const id of ids) leaving.set(id, back);
+    const timer = window.setTimeout(() => {
+      for (const id of ids) {
+        api
+          .deleteDocument(id)
+          .catch((e: unknown) => set({ error: `没有删掉：${errMsg(e)}` }))
+          .finally(() => {
+            leaving.delete(id);
+            if (!leaving.size) void get().loadDocuments();
+          });
+      }
+    }, TOAST_WITH_ACTION);
+    const toast = view.toast(rows.length === 1 ? `已删除「${rows[0].title}」` : `已删除 ${rows.length} 份文档`, 'info', { label: '撤销', run: back });
+    set({ documents: present(get().documents) });
+    for (const id of ids) if (get().openIds.includes(id)) get().closeDocument(id);
+    since = get().activeId;
+  },
+
+  async changeDocument(id, change) {
+    const r = await api.changeDocument(id, change);
+    set({ documents: get().documents.map((d) => (String(d.id) === id ? { ...d, title: r.title, target_lang: r.target_lang } : d)) });
+    if (get().activeId !== id) return;
+    const { detail } = get();
+    const other = detail && detail.target_lang !== r.target_lang;
+    get().patchDetail({ title: r.title, target_lang: r.target_lang });
+    if (other) {
+      // the other language's text, if there is any
+      const { pages, refreshPage } = useTranslationStore.getState();
+      for (const p of Object.values(pages)) if (p.loaded) void refreshPage(id, p.pageNo);
+      window.dispatchEvent(new Event('pdftr:translations-changed'));
     }
   },
 
@@ -205,3 +265,8 @@ export const useDocStore = create<DocState>((set, get) => ({
     if (detail) set({ detail: { ...detail, ...patch } });
   },
 }));
+
+// the window is closed while something can still be brought back: it was meant to go
+window.addEventListener('pagehide', () => {
+  for (const id of leaving.keys()) void fetch(`/api/documents/${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+});

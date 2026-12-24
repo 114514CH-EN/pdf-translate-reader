@@ -34,10 +34,10 @@ export function CatchCard({
       </button>
       <blockquote>{caught.text.length > 140 ? `${caught.text.slice(0, 139)}…` : caught.text}</blockquote>
       <div className="pet-catch-do">
-        <button type="button" className="pet-chip-btn primary" disabled={!canAsk} title={canAsk ? undefined : '阅读助手还没有配置 API'} onClick={onExplain}>
+        <button type="button" className="pet-chip-btn primary" disabled={!canAsk} title={canAsk ? undefined : '阅读助手还没有设置'} onClick={onExplain}>
           解释
         </button>
-        <button type="button" className="pet-chip-btn" disabled={!canAsk} title={canAsk ? undefined : '阅读助手还没有配置 API'} onClick={onTranslate}>
+        <button type="button" className="pet-chip-btn" disabled={!canAsk} title={canAsk ? undefined : '阅读助手还没有设置'} onClick={onTranslate}>
           翻译
         </button>
         <button type="button" className="pet-chip-btn" onClick={onRead}>

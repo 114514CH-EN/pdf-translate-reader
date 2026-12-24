@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  SettingsPatch,
   BackupInfo,
   Highlight,
   HighlightColor,
@@ -221,6 +222,11 @@ export const api = {
     return request<void>(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  /** another name, or another language to translate it into */
+  changeDocument(id: string, change: { title?: string; target_lang?: string }): Promise<{ title: string; target_lang: string }> {
+    return request(`/documents/${encodeURIComponent(id)}`, jsonInit('PUT', change));
+  },
+
   /** 从零开始: a document of empty pages */
   createBlank(title: string): Promise<{ doc_id: string }> {
     return request<{ doc_id: string }>('/documents/blank', jsonInit('POST', { title }));
@@ -340,7 +346,7 @@ export const api = {
     return request<AppSettings>('/settings');
   },
 
-  putSettings(body: AppSettings): Promise<AppSettings> {
+  putSettings(body: SettingsPatch): Promise<AppSettings> {
     return request<AppSettings>('/settings', jsonInit('PUT', body));
   },
 
@@ -434,6 +440,9 @@ export const api = {
   },
   createBackup(): Promise<{ name: string; items: BackupInfo[] }> {
     return request('/settings/backups', { method: 'POST' });
+  },
+  restoreBackup(name: string): Promise<{ documents: number; missing: string[]; repaged: string[]; before: string | null }> {
+    return request(`/settings/backups/${encodeURIComponent(name)}/restore`, { method: 'POST', headers: { 'X-PDFTR-Restore': '1' } });
   },
 
   getChat(id: string): Promise<ChatMessage[]> {

@@ -5,14 +5,8 @@ import { useHighlightStore } from '../stores/highlights';
 import { useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { PageProgress } from '../types';
-import { resolveShortcuts, type ShortcutAction } from '../lib/shortcuts';
-import { useSettingsStore } from '../stores/settings';
+import { kb } from '../lib/keyHint';
 import { Icon } from './Icon';
-
-const kb = (a: ShortcutAction) => {
-  const c = resolveShortcuts(useSettingsStore.getState().settings.ui?.shortcuts)[a];
-  return c ? `（${c}）` : '';
-};
 
 type State = 'done' | 'partial' | 'none' | 'failed' | 'empty';
 const stateOf = (p?: PageProgress): State =>

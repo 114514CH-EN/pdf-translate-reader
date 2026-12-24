@@ -47,7 +47,7 @@ import { ACT_MS, MOOD_NAME, moodOf, perform, trick, type ActName, type Mood } fr
 import { TINTS, type BellyLine, type Face, type Hands } from './PageRig';
 import { PetBody, type PetBadge, type PetMood } from './PetBody';
 import { CatchCard, VoiceBar, type Caught } from './PetCards';
-import { PetMenu, type Presence } from './PetMenu';
+import { PetMenu } from './PetMenu';
 import type { Content } from './picture';
 import type { SoftBody } from './soft';
 import { useAloud, type AloudEnd } from './useAloud';
@@ -72,6 +72,7 @@ import {
   type PoseSlot,
 } from './appearance';
 import { PET_SUMMON_EVENT } from './mode';
+import { CLIMB_KEY, loadPetOptions, PET_CHANGED_EVENT, PET_DRESS_EVENT, PET_SET_EVENT, PRESENCE_KEY, TIPS_KEY, type PetOptions, type Presence } from './options';
 import { loadPhysics, PHYSICS_EVENT, savePhysics, step, swing, upright, VelocityTracker, type Body, type PhysicsSettings } from './physics';
 import { BALL, PetBall, type BallHandle } from './PetBall';
 import { Charm, PetPlay, type PlayMode } from './PetPlay';
@@ -82,9 +83,6 @@ import './pet.css';
 const GROUND = 32;
 const BUBBLE_MAX_W = 416;
 const POS_KEY = 'pdftr.pet.pos';
-const PRESENCE_KEY = 'pdftr.pet.presence';
-const TIPS_KEY = 'pdftr.pet.tips';
-const CLIMB_KEY = 'pdftr.pet.climb';
 const NEWS_KEY = 'pdftr.pet.news';
 const OFFERED_KEY = 'pdftr.pet.offered';
 
@@ -216,6 +214,7 @@ export function PetAssistant() {
   const openSettings = useViewStore((s) => s.openSettings);
   const toast = useViewStore((s) => s.toast);
   const copyFromTranslation = useSettingsStore((s) => s.copyAssistantFromTranslation);
+  const translates = useSettingsStore((s) => s.settings.api.configured);
 
   const [pos, setPos] = useState({ x: 0, y: GROUND });
   const posRef = useRef(pos);
@@ -241,18 +240,16 @@ export function PetAssistant() {
   const [input, setInput] = useState('');
   const [composing, setComposing] = useState(false);
 
-  const [presence, setPresenceState] = useState<Presence>(() =>
-    readStore<Presence>(PRESENCE_KEY, (r) => (r === 'quiet' || r === 'hidden' || r === 'normal' ? r : undefined), 'normal'),
-  );
+  const [presence, setPresenceState] = useState<Presence>(() => loadPetOptions().presence);
   const presenceRef = useRef(presence);
-  const [climbs, setClimbsState] = useState(() => readStore(CLIMB_KEY, (r) => (r === 'off' ? false : r === 'on' ? true : undefined), true));
+  const [climbs, setClimbsState] = useState(() => loadPetOptions().climbs);
   const climbsRef = useRef(climbs);
   climbsRef.current = climbs;
   const [focus, setFocusState] = useState<FocusState | null>(() => loadFocus());
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const focusPhase = focus?.phase ?? null;
-  const [tipsOn, setTipsOnState] = useState(() => readStore(TIPS_KEY, (r) => (r === 'off' ? false : r === 'on' ? true : undefined), true));
+  const [tipsOn, setTipsOnState] = useState(() => loadPetOptions().tips);
   /** null = awake; idle = dozed off by itself (any activity wakes it); manual = told to sleep (wakes when clicked) */
   const [sleep, setSleepState] = useState<null | 'idle' | 'manual'>(null);
   const sleepRef = useRef(sleep);
@@ -459,6 +456,7 @@ export function PetAssistant() {
       presenceRef.current = p;
       setPresenceState(p);
       writeStore(PRESENCE_KEY, p);
+      window.dispatchEvent(new Event(PET_CHANGED_EVENT));
       setTip(null);
       // the hidden pet lives in the corner; when it comes out it stands there
       if (p === 'hidden') {
@@ -472,12 +470,14 @@ export function PetAssistant() {
   const setTipsOn = (on: boolean) => {
     setTipsOnState(on);
     writeStore(TIPS_KEY, on ? 'on' : 'off');
+    window.dispatchEvent(new Event(PET_CHANGED_EVENT));
     if (!on) setTip(null);
   };
 
   const setClimbs = (on: boolean) => {
     setClimbsState(on);
     writeStore(CLIMB_KEY, on ? 'on' : 'off');
+    window.dispatchEvent(new Event(PET_CHANGED_EVENT));
     if (!on && perch.current) leapDown(posRef.current.x);
   };
 
@@ -988,6 +988,8 @@ export function PetAssistant() {
   const [guiding, setGuiding] = useState(false);
   const [aloudOn, setAloudOn] = useState(false);
   const reviewing = useReviewStore((s) => s.view !== null);
+  /** the home page lies over the document: nothing is being read, and there is no page to talk about */
+  const atHome = useViewStore((s) => s.homeOpen);
   const occupied = !!offered || !!caught || guiding || aloudOn || reviewing;
   const canWander = placed && !open && !dragging && !dropping && !flying && !menu && !tip && presence === 'normal' && !sleep && !quietFocus && !play && !ballOut && !occupied;
   useEffect(() => {
@@ -1187,6 +1189,31 @@ export function PetAssistant() {
     setStatsState(next);
     saveStats(next);
   }, []);
+  // ---- changed in 设置 → 小页 ----
+  const fromSettings = useRef((_: Partial<PetOptions>) => {});
+  fromSettings.current = (p) => {
+    if (p.presence && p.presence !== presence) setPresence(p.presence);
+    if (p.tips !== undefined && p.tips !== tipsOn) setTipsOn(p.tips);
+    if (p.climbs !== undefined && p.climbs !== climbs) setClimbs(p.climbs);
+    if (p.goal) putStats({ ...statsRef.current, goal: p.goal });
+  };
+  const dressUp = useRef(() => {});
+  dressUp.current = () => {
+    if (presence === 'hidden') setPresence('normal');
+    wake();
+    setOpen(true);
+    setPicking(true);
+  };
+  useEffect(() => {
+    const onSet = (e: Event) => fromSettings.current((e as CustomEvent<Partial<PetOptions>>).detail);
+    const onDress = () => dressUp.current();
+    window.addEventListener(PET_SET_EVENT, onSet);
+    window.addEventListener(PET_DRESS_EVENT, onDress);
+    return () => {
+      window.removeEventListener(PET_SET_EVENT, onSet);
+      window.removeEventListener(PET_DRESS_EVENT, onDress);
+    };
+  }, []);
   // ---- treats and the bond (pet/play.ts): reading earns treats, feeding them raises the bond ----
   const [bond, setBondState] = useState<Bond>(() => loadBond());
   const bondRef = useRef(bond);
@@ -1243,7 +1270,7 @@ export function PetAssistant() {
 
   // a page counts as read after a few seconds on it; minutes count while the reader is active
   useEffect(() => {
-    if (!docId) return;
+    if (!docId || atHome) return;
     const timer = window.setTimeout(() => {
       if (document.hidden) return;
       const now = Date.now();
@@ -1302,7 +1329,7 @@ export function PetAssistant() {
       if (presenceRef.current === 'normal' && !quiet && !openRef.current && tipsOnRef.current) speak(text, ids.length ? 6000 : 5000);
     }, 8000);
     return () => window.clearTimeout(timer);
-  }, [docId, currentPage, burst, earn, holdUp, hop, putAlbum, putStats, speak, wake]);
+  }, [docId, currentPage, burst, earn, holdUp, hop, putAlbum, putStats, speak, wake, atHome]);
   // the first words of the day
   useEffect(() => {
     const hello = () => {
@@ -1734,8 +1761,8 @@ export function PetAssistant() {
   const lastTipAt = useRef(0);
   const turnedDown = useRef(0);
   useEffect(() => {
-    setTip((t) => (t && t.page !== currentPage ? null : t));
-    if (!docId || !tipsOn || reviewing || presence !== 'normal' || focusPhase === 'focus') return;
+    setTip((t) => (t && (atHome || t.page !== currentPage) ? null : t));
+    if (!docId || atHome || !tipsOn || reviewing || presence !== 'normal' || focusPhase === 'focus') return;
     const key = `${docId}:${currentPage}`;
     if (tipped.current.has(key)) return;
     const timer = window.setTimeout(() => {
@@ -1751,7 +1778,7 @@ export function PetAssistant() {
       setTip({ ...offer, page: currentPage });
     }, TIP_DWELL_MS);
     return () => window.clearTimeout(timer);
-  }, [docId, currentPage, tipsOn, reviewing, presence, focusPhase]);
+  }, [docId, currentPage, atHome, tipsOn, reviewing, presence, focusPhase]);
   useEffect(() => {
     if (!tip) return;
     setSay(null); // an offer comes before whatever it was just chatting about
@@ -2284,23 +2311,20 @@ export function PetAssistant() {
 
   const shownMessages = history ? messages : messages.slice(-2);
   const lastAssistant = messages.map((m) => m.role).lastIndexOf('assistant');
-  const canAsk = !!docId && !streaming && !notConfigured;
+  const canAsk = !!docId && !atHome && !streaming && !notConfigured;
 
   const setupCard = (
     <div className="pet-setup">
-      <p>小页还没接上 AI。阅读助手和翻译分开配置：可以给它单独用一个更擅长讲解的模型，用量也分开统计。</p>
+      <p>小页还没接上 AI。它和翻译分开设置：可以用一个更擅长讲解的模型，用量也分开统计。</p>
       <div className="pet-setup-actions">
         <button type="button" className="btn btn-primary btn-xs" onClick={() => openSettings('assistant')}>
-          去配置
+          去设置
         </button>
-        <button
-          type="button"
-          className="btn btn-xs"
-          title="把翻译 API 的服务商、Key、模型复制一份作为阅读助手的独立配置"
-          onClick={() => void copyFromTranslation().then(() => refreshSummary())}
-        >
-          复制翻译 API 的配置
-        </button>
+        {translates && (
+          <button type="button" className="btn btn-xs" title="服务商、Key 和模型先用翻译的那一份，之后可以单独改" onClick={() => void copyFromTranslation().then(() => refreshSummary())}>
+            和翻译用一样的
+          </button>
+        )}
       </div>
     </div>
   );
@@ -2545,7 +2569,7 @@ export function PetAssistant() {
             <button type="button" className="pet-chip-btn" onClick={declineTip}>
               不用了
             </button>
-            <button type="button" className="pet-tip-off" onClick={() => setTipsOn(false)} title="以后不再主动提示（右键小页可以重新打开）">
+            <button type="button" className="pet-tip-off" onClick={() => setTipsOn(false)} title="以后不再主动提示（在 设置 → 小页 里能再打开）">
               别再提示
             </button>
           </div>
@@ -2558,7 +2582,11 @@ export function PetAssistant() {
           style={{ left: menuLeft, bottom: menuBottom, width: MENU_W }}
           onClose={() => setMenu(false)}
           stats={stats}
-          onGoal={(goal) => putStats({ ...stats, goal })}
+          onGoal={(goal) => {
+            putStats({ ...stats, goal });
+            window.dispatchEvent(new Event(PET_CHANGED_EVENT));
+          }}
+          onSettings={() => openSettings('pet')}
           bond={bond}
           mood={MOOD_NAME[moodNow]}
           marks={`${Object.keys(album.marks).length}/${MARKS.length}`}
@@ -2570,7 +2598,7 @@ export function PetAssistant() {
             setFocus(null);
           }}
           canAsk={canAsk}
-          hasDoc={!!docId}
+          hasDoc={!!docId && !atHome}
           asleep={!!sleep}
           chatOpen={open}
           ballOut={ballOut}
@@ -2608,11 +2636,7 @@ export function PetAssistant() {
               setSleep('manual');
             }
           }}
-          onDress={() => {
-            wake();
-            setOpen(true);
-            setPicking(true);
-          }}
+          onDress={() => dressUp.current()}
         />
       )}
 

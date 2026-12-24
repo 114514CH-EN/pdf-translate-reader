@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useDocStore } from '../stores/doc';
 import { useLibraryStore } from '../stores/library';
-import { useViewStore } from '../stores/view';
-import { IMPORT_HINT, canImport, droppedEntries, filesOf } from '../lib/files';
+import { courseHere, takeFiles } from '../lib/addDocs';
+import { droppedEntries, filesOf } from '../lib/files';
 
 /**
  * Full-window drag & drop overlay: one file is opened, several go on the shelf, a folder
  * becomes a course (after asking which).
  */
 export function UploadDropZone({ children }: { children: ReactNode }) {
-  const uploadFile = useDocStore((s) => s.uploadFile);
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
@@ -44,9 +43,8 @@ export function UploadDropZone({ children }: { children: ReactNode }) {
       setDragging(false);
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
-      const { shelf, courses, offerFolder, importFiles } = useLibraryStore.getState();
-      const atHome = useViewStore.getState().homeOpen || !useDocStore.getState().activeId;
-      const course = (atHome && courses.find((c) => c.id === shelf)) || null;
+      const { offerFolder } = useLibraryStore.getState();
+      const course = courseHere();
       const entries = droppedEntries(e.dataTransfer!);
       const folders = entries.filter((x) => x.isDirectory);
       if (folders.length) {
@@ -56,12 +54,9 @@ export function UploadDropZone({ children }: { children: ReactNode }) {
         });
         return;
       }
-      const good = Array.from(files).filter((f) => canImport(f.name));
-      if (good.length < files.length) useDocStore.setState({ error: IMPORT_HINT });
-      if (good.length === 1) void uploadFile(good[0], course?.id);
-      else if (good.length) void importFiles(good.map((file) => ({ file, path: file.name })), course);
+      takeFiles(Array.from(files), course);
     },
-    [uploadFile],
+    [],
   );
 
   useEffect(() => {

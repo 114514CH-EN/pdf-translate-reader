@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from ..config import UPLOAD_DIR
-from ..db import get_db
+from ..db import get_db, lang_of_doc
 from ..services import image_translate, page_assets
 
 router = APIRouter(prefix="/api/documents/{doc_id}/pages", tags=["pages"])
@@ -63,8 +63,9 @@ def _attach_sentences(blocks: list[dict]) -> None:
 
 
 @router.get("/{page_no}/blocks")
-def get_page_blocks(doc_id: int, page_no: int, lang: str = "zh"):
+def get_page_blocks(doc_id: int, page_no: int, lang: str | None = None):
     with get_db() as db:
+        lang = lang or lang_of_doc(db, doc_id)
         page = db.execute(
             "SELECT * FROM pages WHERE doc_id=? AND page_no=?", (doc_id, page_no)
         ).fetchone()
@@ -223,7 +224,7 @@ async def translate_image(doc_id: int, page_no: int, block_id: int):
         raise HTTPException(503, "这个安装里没有文字识别模型，无法翻译图片")
     cfg = {**load_settings(), "_purpose": "translate", "_doc_id": doc_id}
     if not has_credentials(cfg):
-        raise HTTPException(400, "请先在 ⚙ 设置里填写翻译 API")
+        raise HTTPException(400, "翻译服务还没有设置：请在 设置 → 翻译 里填写 API Key")
     with get_db() as db:
         doc = db.execute("SELECT title, target_lang FROM documents WHERE id=?", (doc_id,)).fetchone()
     target = (doc["target_lang"] if doc else None) or cfg.get("target_lang") or "zh"

@@ -1,3 +1,4 @@
+import { needsSetup } from '../lib/needsSetup';
 import { create } from 'zustand';
 import { api, streamSSEJson, ApiError } from '../api/client';
 import type { AssistantMode, ChatMessage } from '../types';
@@ -40,7 +41,6 @@ function errMsg(e: unknown): string {
   return String(e);
 }
 
-const isNotConfigured = (msg: string) => msg.includes('尚未配置');
 
 let abort: AbortController | null = null;
 // The document summary is written by a model and can take minutes when the model is slow
@@ -97,8 +97,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({
         summaryMd: summary?.summary_md ?? '',
         questions: summary?.questions ?? [],
-        summaryError: summaryError && !isNotConfigured(summaryError) ? `无法生成文档总结：${summaryError}` : '',
-        notConfigured: isNotConfigured(summaryError),
+        summaryError: summaryError && !needsSetup(summaryError) ? `无法生成文档总结：${summaryError}` : '',
+        notConfigured: needsSetup(summaryError),
         messages: Array.isArray(messages) ? messages : [],
         loading: false,
       });
@@ -126,8 +126,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         loading: false,
         summaryMd: '',
         questions: [],
-        notConfigured: isNotConfigured(m),
-        summaryError: isNotConfigured(m) ? '' : `无法生成文档总结：${m}`,
+        notConfigured: needsSetup(m),
+        summaryError: needsSetup(m) ? '' : `无法生成文档总结：${m}`,
       });
     }
   },
@@ -226,7 +226,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const m = errMsg(e);
         set({
           messages: [...get().messages, { role: 'assistant', content: `没有得到回复：${m}`, error: true }],
-          notConfigured: get().notConfigured || isNotConfigured(m),
+          notConfigured: get().notConfigured || needsSetup(m),
         });
       }
       set({ streaming: false, streamingText: '' });

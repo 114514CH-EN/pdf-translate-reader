@@ -45,6 +45,7 @@ export function AssistantTab({ docId }: { docId: string }) {
   const asst = useSettingsStore((s) => s.settings.assistant);
   const loadSettings = useSettingsStore((s) => s.load);
   const copyFromTranslation = useSettingsStore((s) => s.copyAssistantFromTranslation);
+  const translates = useSettingsStore((s) => s.settings.api.configured);
 
   const [input, setInput] = useState('');
   const [composing, setComposing] = useState(false);
@@ -56,10 +57,10 @@ export function AssistantTab({ docId }: { docId: string }) {
     void loadSettings();
   }, [docId, loadFor, loadSettings]);
 
-  // the reader may have just configured (or fixed) the assistant in 设置 → retry once it closes
+  // the reader may have just fixed the assistant in 设置 → retry once it closes (set up for the first time: App)
   const wasOpen = useRef(settingsOpen);
   useEffect(() => {
-    if (wasOpen.current && !settingsOpen && (notConfigured || summaryError)) void refreshSummary();
+    if (wasOpen.current && !settingsOpen && summaryError && !notConfigured) void refreshSummary();
     wasOpen.current = settingsOpen;
   }, [settingsOpen, notConfigured, summaryError, refreshSummary]);
 
@@ -101,23 +102,20 @@ export function AssistantTab({ docId }: { docId: string }) {
         <div className="assistant-scroll">
           <div className="card setup-card">
             <div className="card-title">
-              阅读助手还没有配置模型
+              阅读助手还没有设置
             </div>
             <p>
-              阅读助手和翻译分开配置：可以给它用一个更擅长讲解、推理的模型，用量也分开统计。需要填写服务商、API Key 和模型。
+              它和翻译分开设置：可以用一个更擅长讲解、推理的模型，用量也分开统计。
             </p>
             <div className="card-actions">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => openSettings('assistant')}>
-                去配置
+                去设置
               </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                title="把翻译 API 的服务商、Key、模型复制一份作为阅读助手的独立配置"
-                onClick={() => void copyFromTranslation().then(() => refreshSummary())}
-              >
-                复制翻译 API 的配置
-              </button>
+              {translates && (
+                <button type="button" className="btn btn-sm" title="服务商、Key 和模型先用翻译的那一份，之后可以单独改" onClick={() => void copyFromTranslation().then(() => refreshSummary())}>
+                  和翻译用一样的
+                </button>
+              )}
             </div>
           </div>
         </div>

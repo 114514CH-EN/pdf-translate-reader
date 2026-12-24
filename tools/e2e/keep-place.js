@@ -43,7 +43,7 @@ const [B = 'http://127.0.0.1:8780', LONG = '5', LONG_T = 'long300', SHORT = '1',
     await p.keyboard.press('p'); await ctx.close(); }
 
   { const { p, ctx } = await mk(); await tab(p, SHORT_T); await p.waitForTimeout(1200); await setPos(p, LONG, 80, 0.4); await tab(p, LONG_T); await p.waitForTimeout(2500);
-    await p.getByText('编辑译文').first().click(); await p.waitForTimeout(1800); check('enter edit mode', await spot(p), /^80@(39|4[01])\|80@(39|4[01])/);
+    await p.locator('.toolbar button[title^="编辑原文和译文"]').click(); await p.waitForTimeout(1800); check('enter edit mode', await spot(p), /^80@(39|4[01])\|80@(39|4[01])/);
     await p.keyboard.press('Escape'); const done = p.locator('.toolbar').getByText(/完成|退出编辑/).first(); if (await done.count()) await done.click(); await p.waitForTimeout(1800); check('leave edit mode', await spot(p), /^80@(39|4[01])\|80@(39|4[01])/); await ctx.close(); }
 
   { const { p, ctx } = await mk(); await tab(p, SHORT_T); await p.waitForTimeout(1200); await setPos(p, LONG, 80, 0.4); await tab(p, LONG_T); await p.waitForTimeout(2500); await p.locator('.home-tab').click(); await p.waitForTimeout(1200); await tab(p, LONG_T); await p.waitForTimeout(1200); check('home and back', await spot(p), /^80@40\|80@40/); await ctx.close(); }

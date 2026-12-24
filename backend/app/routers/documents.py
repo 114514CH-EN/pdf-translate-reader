@@ -19,6 +19,8 @@ from ..services.convert import OFFICE_EXT, SIMPLE, SLIDE_EXT, ConvertError, offi
 from ..services.courses import guess_week
 from ..services.extract import EXTRACT_VER, extract_page, restore_placeholders
 from ..services.page_store import insert_blocks
+from ..services.prompts import TARGET_NAMES
+from ..services.settings_store import load_settings
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -113,6 +115,16 @@ async def upload_document(file: UploadFile, course_id: int | None = Form(None), 
     return result
 
 
+def clean_title(v) -> str:
+    return "".join(ch for ch in str(v or "").strip() if ch not in '\\/:*?"<>|' and ch >= " ")[:120].strip()
+
+
+def _new_lang() -> str:
+    """What a new document is translated into (设置 → 翻译)."""
+    lang = load_settings().get("target_lang")
+    return lang if lang in TARGET_NAMES else "zh"
+
+
 async def ingest_pdf(data: bytes, title: str, source: bytes | None = None, source_ext: str = "",
                      paper: dict | None = None) -> dict:
     """A PDF's bytes in, a document out (or an HTTPException saying why not). ``source``: the
@@ -131,8 +143,8 @@ async def ingest_pdf(data: bytes, title: str, source: bytes | None = None, sourc
 
     with get_db() as db:
         cur = db.execute(
-            "INSERT INTO documents (title, file_path, status, paper_json) VALUES (?, ?, ?, ?)",
-            (title, "", "extracting", json.dumps(paper, ensure_ascii=False) if paper else None),
+            "INSERT INTO documents (title, file_path, status, paper_json, target_lang) VALUES (?, ?, ?, ?, ?)",
+            (title, "", "extracting", json.dumps(paper, ensure_ascii=False) if paper else None, _new_lang()),
         )
         doc_id = cur.lastrowid
 
@@ -183,7 +195,7 @@ PAPER = {"a4": (595.0, 842.0), "letter": (612.0, 792.0), "a4-landscape": (842.0,
 async def create_blank_document(payload: dict | None = None):
     """从零开始: a document of empty pages, to be written in edit mode (text boxes, formulas)."""
     payload = payload or {}
-    title = "".join(ch for ch in str(payload.get("title") or "").strip() if ch not in '\\/:*?"<>|')[:120] or "未命名文档"
+    title = clean_title(payload.get("title")) or "未命名文档"
     w, h = PAPER.get(str(payload.get("paper") or "a4").lower(), PAPER["a4"])
     try:
         n = min(50, max(1, int(payload.get("pages") or 1)))
@@ -195,7 +207,7 @@ async def create_blank_document(payload: dict | None = None):
     data = pdf.tobytes()
     pdf.close()
     with get_db() as db:
-        doc_id = db.execute("INSERT INTO documents (title, file_path, status) VALUES (?, ?, ?)", (title, "", "extracting")).lastrowid
+        doc_id = db.execute("INSERT INTO documents (title, file_path, status, target_lang) VALUES (?, ?, ?, ?)", (title, "", "extracting", _new_lang())).lastrowid
     doc_dir = _doc_dir(doc_id)
     doc_dir.mkdir(parents=True, exist_ok=True)
     pdf_path = doc_dir / "original.pdf"
@@ -999,6 +1011,32 @@ def extract_terms(doc_id: int):
     if doc is None:
         raise HTTPException(404, "文档不存在")
     return {"job_id": start_extract_terms(doc_id)}
+
+
+@router.put("/{doc_id}")
+def change_document(doc_id: int, payload: dict):
+    """Another name, or another language to translate it into. The translations into the old
+    language are kept: going back shows them again."""
+    with get_db() as db:
+        row = db.execute("SELECT title, target_lang FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "文档不存在")
+        title, lang = row["title"], row["target_lang"]
+        if "title" in payload:
+            title = clean_title(payload["title"])
+            if not title:
+                raise HTTPException(400, "名称不能为空")
+        if "target_lang" in payload:
+            lang = str(payload["target_lang"])
+            if lang not in TARGET_NAMES:
+                raise HTTPException(400, "不支持翻译成这种语言")
+            if db.execute("SELECT 1 FROM jobs WHERE doc_id=? AND status IN ('pending','running')", (doc_id,)).fetchone():
+                raise HTTPException(409, "这份文档正在翻译，等它完成或取消后再换语言")
+        db.execute("UPDATE documents SET title=?, target_lang=? WHERE id=?", (title, lang, doc_id))
+        if lang != row["target_lang"]:
+            # the pairs of sentences belong to one translation; they are matched again from the text
+            db.execute("DELETE FROM sentences WHERE block_id IN (SELECT id FROM blocks WHERE doc_id=?)", (doc_id,))
+    return {"id": doc_id, "title": title, "target_lang": lang}
 
 
 @router.delete("/{doc_id}")

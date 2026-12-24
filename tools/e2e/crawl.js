@@ -24,11 +24,11 @@ const { chromium } = require('playwright');
     if (path === '/pet') { await p.keyboard.press('Escape'); await p.waitForTimeout(300); }
     for (const doc of DOCS) {
       const T = `${path} ${doc}`;
-      await step(`${T} open`, async () => { await p.getByText('文档库').first().click(); await p.waitForTimeout(600); await p.getByText(doc, { exact: true }).first().click(); await p.waitForTimeout(1800); });
+      await step(`${T} open`, async () => { await p.locator('.new-tab > button').click(); await p.locator('.add-find input').fill(doc); await p.waitForTimeout(200); await p.locator('.add-docs button').first().click(); await p.waitForTimeout(1800); });
       await step(`${T} scroll page-mode`, async () => { await scrollAll(1000); await scrollAll(300); });
       await step(`${T} flow mode`, async () => { await p.getByText('逐句对照').first().click(); await p.waitForTimeout(900); await scrollAll(1000); await p.getByText('整页预览').first().click(); await p.waitForTimeout(700); });
       await step(`${T} edit mode`, async () => {
-        await p.getByRole('button', { name: /编辑译文/ }).click(); await p.waitForTimeout(1200); await scrollAll(1000); await scrollAll(300);
+        await p.locator('.toolbar button[title^="编辑原文和译文"]').click(); await p.waitForTimeout(1200); await scrollAll(1000); await scrollAll(300);
         const blk = p.locator('.pane-right .abs-block.editable').first(); if (await blk.count()) { await blk.click(); await p.waitForTimeout(200); await p.getByRole('button', { name: '字号增大' }).click(); await p.getByRole('button', { name: '隐藏' }).click(); await p.waitForTimeout(200); await p.getByRole('button', { name: '撤销' }).click(); await p.getByRole('button', { name: '撤销' }).click(); await p.waitForTimeout(300); }
         const src = p.locator('.pane-left .abs-block').first(); if (await src.count()) { await src.click(); await p.waitForTimeout(300); await p.keyboard.press('Escape'); }
         await p.getByRole('button', { name: '查找替换' }).click(); await p.getByPlaceholder('译文里的文字').fill('的'); await p.getByRole('button', { name: '查找', exact: true }).click(); await p.waitForTimeout(400); await p.keyboard.press('Escape'); await p.locator('.abs-page').first().click({ position: { x: 4, y: 300 } }).catch(() => {});
@@ -37,7 +37,7 @@ const { chromium } = require('playwright');
       await step(`${T} zoom`, async () => { await p.keyboard.press('Control+='); await p.waitForTimeout(300); await p.keyboard.press('Control+-'); await p.waitForTimeout(300); });
     }
     await step(`${path} settings tabs`, async () => {
-      await p.locator('button[title*="设置"]').last().click(); await p.waitForTimeout(700);
+      await p.locator('.top-tools button').last().click(); await p.waitForTimeout(700);
       const tabs = p.locator('.settings-nav-btn'); const n = await tabs.count();
       for (let i = 0; i < n; i++) { await tabs.nth(i).click(); await p.waitForTimeout(350); }
       errs.push(`(info) ${path} settings tabs visited: ${n}`);

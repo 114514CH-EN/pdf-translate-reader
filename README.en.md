@@ -119,19 +119,22 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 ![Desktop pet: bookmarks, diary, bond and charms](docs/img/pet-album.webp)
 
 **Other**
-- Works with DeepSeek, OpenAI, Qwen, Kimi and any OpenAI-compatible endpoint (Ollama, LM Studio, self-hosted servers). Settings can fetch the model list so you can pick one
+- Works with DeepSeek, OpenAI, Qwen, Kimi and any OpenAI-compatible endpoint (Ollama, LM Studio, self-hosted servers). The settings can list the models a service offers. Each service keeps its own address, key and model
 - Usage and cost tracking (by purpose and by document), with cache-hit pricing and peak / off-peak rates
-- API keys are stored encrypted (Windows DPAPI); the database is backed up automatically on start-up; updates install from Settings
+- Settings save themselves and can be searched
+- API keys are stored encrypted (Windows DPAPI); the database is backed up automatically on start-up and can be brought back from the settings; updates install from Settings
+
+![Settings: appearance](docs/img/settings.webp)
 
 ## Quick start (Windows)
 
 ### Option 1: download the exe (recommended, nothing to install)
 
 1. From [Releases](https://github.com/114514CH-EN/pdf-translate-reader/releases/latest), download **`PDFTranslate-vX.Y.Z-windows.zip`** and extract it anywhere
-2. Double-click **`PDFTranslate.exe`**; your browser opens `http://127.0.0.1:8765`. **`启动桌宠版.bat`** starts the desktop pet edition (after the first run a `PDFTranslate-Pet.exe` appears next to it). Later versions install from ⚙ Settings → Data & security → **Check for updates**
+2. Double-click **`PDFTranslate.exe`**; your browser opens `http://127.0.0.1:8765`. **`启动桌宠版.bat`** starts the desktop pet edition (after the first run a `PDFTranslate-Pet.exe` appears next to it). Later versions install from ⚙ Settings → About & updates → **Check for updates**
 3. Open ⚙ Settings:
-   - **翻译 (Translation)**: choose a provider, enter the API key, click "拉取模型列表" (fetch models) to pick a model, then "保存并测试" (save and test)
-   - **阅读助手 (Reading assistant)**: configured separately (click "复制翻译 API 的配置" to start from the translation settings)
+   - **翻译 (Translation)**: choose a provider, paste the API key, press "测试连接" (test)
+   - **阅读助手 (Reading assistant)**: set up separately ("和翻译用一样的" starts from the translation settings)
 4. Drop a PDF into the window and click "翻译全文" (translate all). No document at hand? Try the sample [`docs/demo/fourier-guide.pdf`](docs/demo/fourier-guide.pdf)
 
 Documents, translations and settings are stored in the `data\` folder next to the exe. To upgrade, download the new version and copy the old `data\` folder into it.
@@ -144,7 +147,7 @@ Requires **Python 3.10+**. The repository includes the built frontend, so **Node
 
 ### Starting and closing
 
-- To close it: close the console window, press Ctrl+C, or click "退出程序" (quit) in Settings → Data & security
+- To close it: close the console window, press Ctrl+C, or click "退出程序" (quit) in Settings → About & updates
 - If an older version is still running when you start it, it is asked to quit first; if it cannot be stopped (for example it runs in another sandbox), the app starts on the next free port from 8766 instead
 
 ### Build the exe yourself

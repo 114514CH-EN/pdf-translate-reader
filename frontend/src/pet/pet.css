@@ -435,7 +435,7 @@
 .pet-review-row span { flex: 1; font-size: 13px; }
 .pet-review-row b { font-size: 12px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
 .pet-review-row:hover { background: var(--accent-soft); color: var(--accent); }
-.pet-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.pet-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .pet-tile {
   position: relative;
   display: grid;
@@ -448,7 +448,7 @@
   color: var(--text);
   transition: background 0.12s, color 0.12s;
 }
-.pet-tile span { font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.pet-tile span { font-size: 11.5px; line-height: 1.2; text-align: center; text-wrap: balance; }
 .pet-tile .icon { color: var(--text-dim); transition: color 0.12s; }
 .pet-tile:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .pet-tile:hover:not(:disabled) .icon { color: var(--accent); }
@@ -542,6 +542,8 @@
 .pet-switch[aria-checked='true'] > i { background: var(--accent); }
 .pet-switch[aria-checked='true'] > i::after { translate: 12px 0; }
 .pet-switches .pet-menu-row { padding: 7px 6px; }
+.pet-menu-all { width: 100%; padding: 7px 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); text-align: left; font: inherit; font-size: 12.5px; cursor: pointer; }
+.pet-menu-all:hover, .pet-menu-all:focus-visible { background: var(--accent-soft); outline: none; }
 .pet-menu-mood { padding: 6px 6px 2px; font-size: 11.5px; color: var(--text-faint); }
 
 /* ---------- 主动提示：一个小小的话泡 ---------- */

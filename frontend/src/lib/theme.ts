@@ -74,8 +74,30 @@ export function applyTheme(mode: ThemeMode): void {
   set();
 }
 
-/** Shift+D: flip between light and dark. */
+const LAST_KEY = 'pdftr.theme.last';
+const isDark = (mode: ThemeMode) => !!THEMES.find((t) => t.id === resolveTheme(mode))?.dark;
+
+function lastThemes(): { light?: ThemeMode; dark?: ThemeMode } {
+  try {
+    return (JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}') as { light?: ThemeMode; dark?: ThemeMode } | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** The light and the dark theme used last, for Shift+D. */
+export function rememberTheme(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify({ ...lastThemes(), [isDark(mode) ? 'dark' : 'light']: mode }));
+  } catch {
+    /* private window: Shift+D goes to the default ones */
+  }
+}
+
+/** Shift+D: to the dark theme used last, and back to the light one it came from. */
 export function nextTheme(cur: ThemeMode): ThemeMode {
-  const id = resolveTheme(cur);
-  return THEMES.find((t) => t.id === id)?.dark ? 'light' : 'dark';
+  const to = isDark(cur) ? 'light' : 'dark';
+  const last = lastThemes()[to];
+  // 跟随系统 may show the other scheme by now
+  return last && THEMES.some((t) => t.id === last) && isDark(last) === (to === 'dark') ? last : to;
 }

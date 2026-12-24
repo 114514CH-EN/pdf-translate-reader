@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.24-2';
+const EXPECTED_BACKEND = '2026.12.24-3';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -28,21 +28,24 @@ import { useScanStore } from './stores/scan';
 import { UploadDropZone } from './components/UploadDropZone';
 import { useSyncScroll } from './hooks/useSyncScroll';
 import { useJobEvents } from './hooks/useJobEvents';
+import { useChatStore } from './stores/chat';
 import { useDocStore } from './stores/doc';
-import { pagedKind, useViewStore } from './stores/view';
+import { pagedKind, useViewStore, type SettingsTab } from './stores/view';
 import { useTranslationStore } from './stores/translation';
 import { useSettingsStore } from './stores/settings';
 import { useReviewStore } from './stores/review';
 import { goTo, useLibraryStore } from './stores/library';
+import { AddInputs } from './components/AddMenu';
 import { FolderDialog, ImportCard } from './components/library/Dialogs';
+import { DocMenu } from './components/library/DocMenu';
 import { TOOLBAR_EVENT, actionFor, comboFromEvent, resolveShortcuts } from './lib/shortcuts';
-import { applyEinkPages, applyPageTone, applyTheme, nextTheme, type PageTone, type ThemeMode } from './lib/theme';
+import { applyEinkPages, applyPageTone, applyTheme, nextTheme, rememberTheme, type PageTone, type ThemeMode } from './lib/theme';
 import { isPetMode } from './pet/mode';
 
 /** Only the pet build downloads this — the classic reader never fetches it. */
 // loaded when first needed: the PDF engine (pdf.js, ≈400 KB) and the settings window
 const PdfPane = lazy(() => import('./components/PdfPane').then((m) => ({ default: m.PdfPane })));
-const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const SettingsWindow = lazy(() => import('./components/settings/SettingsWindow').then((m) => ({ default: m.SettingsWindow })));
 const ReviewWindow = lazy(() => import('./components/review/ReviewWindow').then((m) => ({ default: m.ReviewWindow })));
 const LibraryWindow = lazy(() => import('./components/library/LibraryWindow').then((m) => ({ default: m.LibraryWindow })));
 const PetAssistant = lazy(() =>
@@ -60,6 +63,19 @@ function Toasts() {
           {t.kind === 'success' && <Icon name="check" size={14} className="toast-icon" />}
           {t.kind === 'error' && <Icon name="alert" size={14} className="toast-icon" />}
           <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                dismiss(t.id);
+                t.action!.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -81,6 +97,7 @@ export default function App() {
   const documents = useDocStore((s) => s.documents);
   const activeId = useDocStore((s) => s.activeId);
   const homeOpen = useViewStore((s) => s.homeOpen);
+  const settingsOpen = useViewStore((s) => s.settingsOpen);
   const focusMode = useViewStore((s) => s.focusMode);
   const loadDocuments = useDocStore((s) => s.loadDocuments);
   const reviewing = useReviewStore((s) => s.view !== null);
@@ -179,7 +196,22 @@ export default function App() {
     if (activeId || openIds.length === 0) return;
     const last = documents.find((d) => openIds.includes(String(d.id)));
     useDocStore.getState().setActive(last ? String(last.id) : openIds[0]);
+    if (useViewStore.getState().startWith === 'home') useViewStore.getState().setHomeOpen(true);
   }, [activeId, documents, openIds]);
+
+  // said, or opened again, after the page had to be loaded anew (settings: another language, a backup)
+  useEffect(() => {
+    try {
+      const said = sessionStorage.getItem('pdftr.restored');
+      const reopen = sessionStorage.getItem('pdftr.settings.reopen') as SettingsTab | null;
+      sessionStorage.removeItem('pdftr.restored');
+      sessionStorage.removeItem('pdftr.settings.reopen');
+      if (said) useViewStore.getState().toast(said, 'success');
+      if (reopen) useViewStore.getState().openSettings(reopen);
+    } catch {
+      /* private window */
+    }
+  }, []);
 
   // detect an old backend process still serving this (new) page
   const [backendStale, setBackendStale] = useState<string | null>(null);
@@ -228,7 +260,9 @@ export default function App() {
             /* private mode */
           }
           if (u.newer) {
-            useViewStore.getState().toast(`有新版本 v${u.latest}：在 ⚙ 设置 → 数据与安全 里可以一键更新`, 'success');
+            const view = useViewStore.getState();
+            useViewStore.setState({ newVersion: u.latest ?? '' });
+            view.toast(`有新版本 v${u.latest}`, 'info', { label: '去更新', run: () => view.openSettings('about') });
           }
         })
         .catch(() => undefined);
@@ -241,8 +275,18 @@ export default function App() {
   useEffect(() => {
     void useSettingsStore.getState().load();
   }, []);
+  // the assistant has just been set up: what waited for it (the summary, the pet's hint) goes on
+  const canAsk = useSettingsStore((s) => s.settings.assistant?.configured);
+  const waitsForSetup = useChatStore((s) => s.notConfigured);
+  useEffect(() => {
+    if (canAsk && waitsForSetup && !settingsOpen) void useChatStore.getState().refreshSummary();
+  }, [canAsk, waitsForSetup, settingsOpen]);
   const theme = (ui?.theme as ThemeMode | undefined) ?? 'system';
-  useEffect(() => applyTheme(theme), [theme]);
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
+  useEffect(() => {
+    applyTheme(theme);
+    if (settingsLoaded) rememberTheme(theme);
+  }, [theme, settingsLoaded]);
   const pageTone = ui?.pageTone as PageTone | undefined;
   useEffect(() => applyPageTone(pageTone), [pageTone]);
   const einkPages = ui?.einkPages as string | undefined;
@@ -255,8 +299,20 @@ export default function App() {
       const combo = comboFromEvent(e);
       if (!combo) return;
       const map = resolveShortcuts(useSettingsStore.getState().settings.ui?.shortcuts);
+      const hasDoc = !!useDocStore.getState().activeId;
+      const atHome = useViewStore.getState().homeOpen || !hasDoc;
+      // a window is open over the page: its keys are its own, and nothing happens behind it
+      if (document.querySelector('.modal-backdrop') || useReviewStore.getState().view !== null) return;
       // search replaces the browser's find, also while typing in a field
-      if (actionFor(combo, map) === 'search' && useDocStore.getState().activeId) {
+      if (actionFor(combo, map) === 'search' && atHome) {
+        const field = document.querySelector<HTMLInputElement>('.home-search input');
+        if (!field) return;
+        e.preventDefault();
+        field.focus();
+        field.select();
+        return;
+      }
+      if (actionFor(combo, map) === 'search' && hasDoc) {
         e.preventDefault();
         useViewStore.getState().setSearchOpen(true);
         window.dispatchEvent(new Event('pdftr:focus-search'));
@@ -277,7 +333,8 @@ export default function App() {
       }
       if (isTypingTarget(e.target)) return;
       const action = actionFor(combo, map);
-      if (!action) return;
+      // on the home page only what concerns the whole program
+      if (!action || (atHome && action !== 'toggleTheme' && action !== 'openSettings')) return;
       e.preventDefault();
       const view = useViewStore.getState();
       switch (action) {
@@ -306,7 +363,7 @@ export default function App() {
           view.setEditMode(!view.editMode);
           break;
         case 'focusMode':
-          if (useDocStore.getState().activeId && !view.homeOpen) view.setFocusMode(!view.focusMode);
+          view.setFocusMode(!view.focusMode);
           break;
         case 'zoomIn':
           view.zoomIn();
@@ -315,11 +372,11 @@ export default function App() {
           view.zoomOut();
           break;
         case 'openSettings':
-          view.setSettingsOpen(true);
+          view.openSettings();
           break;
         case 'toggleTheme': {
           const st = useSettingsStore.getState();
-          void st.save({ ui: { ...st.settings.ui, theme: nextTheme((st.settings.ui?.theme as ThemeMode) ?? 'system') } });
+          void st.save({ ui: { theme: nextTheme((st.settings.ui?.theme as ThemeMode) ?? 'system') } });
           break;
         }
         default:
@@ -408,7 +465,9 @@ export default function App() {
         {job && activeId && <JobsProgressBanner docId={activeId} />}
         {activeId && !homeOpen && <ScanBanner docId={String(activeId)} />}
 
-        <Toolbar />
+        {/* the home page lies over all of this, which stays as it is underneath */}
+        <div className="desk">
+        {activeId && <Toolbar />}
         <ProgressStrip />
 
         <main className="main" aria-label="阅读区">
@@ -473,33 +532,22 @@ export default function App() {
               ) : (
                 <FlowTranslationPane scrollRef={rightRef} docId={activeId} />
               )
-            ) : (
-              <div className="translation-pane pane-empty">
-                <div className="empty-hint">
-                  {documents.length > 0 ? '没有打开的文档' : '请先上传 PDF'}
-                  <div className="empty-sub">
-                    {documents.length > 0
-                      ? '从标签栏的「文档库」打开一个文档，或拖拽新的 PDF 到窗口'
-                      : '拖拽 PDF 到窗口，或点击标签栏 + 号选择文件'}
-                  </div>
-                </div>
-              </div>
-            )}
+            ) : null}
           </section>
           </div>
 
           <KeepPlace leftRef={leftRef} rightRef={rightRef} swap={`${showSrcEdited}:${editMode}:${paged ?? ''}`} />
           <PagedReader leftRef={leftRef} rightRef={rightRef} />
           <Sidebar docId={activeId} />
-          {homeOpen && (
-            // over the open document, which stays as it is underneath (scroll position, edits)
-            <div className="home-over">
-              <HomeView />
-            </div>
-          )}
           </>
           )}
         </main>
+        {homeOpen && activeId && (
+          <div className="home-over">
+            <HomeView />
+          </div>
+        )}
+        </div>
 
         {focusMode && activeId && !homeOpen && (
           <button type="button" className="focus-exit" onClick={() => useViewStore.getState().setFocusMode(false)}>
@@ -511,7 +559,7 @@ export default function App() {
         <footer className="statusbar">
           <span>
             {!activeId || homeOpen
-              ? '把 PDF、PPT 或一门课的文件夹拖进窗口就能添加'
+              ? '把 PDF、Word、PPT 或一门课的文件夹拖进窗口就能添加'
               : editMode
                 ? '编辑模式：点击原文或译文即可修改，Ctrl+Z 撤销'
                 : paged
@@ -525,9 +573,13 @@ export default function App() {
           )}
         </footer>
 
-        <Suspense fallback={null}>
-          <SettingsModal />
-        </Suspense>
+        <AddInputs />
+        <DocMenu />
+        {settingsOpen && (
+          <Suspense fallback={null}>
+            <SettingsWindow />
+          </Suspense>
+        )}
         {libraryOpen && (
           <Suspense fallback={null}>
             <LibraryWindow />

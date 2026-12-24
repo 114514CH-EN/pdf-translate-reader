@@ -5,6 +5,15 @@ import { Icon } from './Icon';
 
 const SKIP_KEY = 'pdftr.skipEstimate';
 
+/** 设置 → 翻译 → 翻译全文前先看估算 (and the box to tick in the dialog itself) */
+export function setSkipEstimate(skip: boolean): void {
+  try {
+    localStorage.setItem(SKIP_KEY, skip ? '1' : '0');
+  } catch {
+    /* private window */
+  }
+}
+
 export function skipEstimate(): boolean {
   try {
     return localStorage.getItem(SKIP_KEY) === '1';
@@ -44,13 +53,7 @@ export function EstimateDialog({
   const [dontAsk, setDontAsk] = useState(false);
   const openSettings = useViewStore((s) => s.openSettings);
   const confirm = () => {
-    if (dontAsk) {
-      try {
-        localStorage.setItem(SKIP_KEY, '1');
-      } catch {
-        /* private window */
-      }
-    }
+    if (dontAsk) setSkipEstimate(true);
     onConfirm();
   };
   return (
@@ -89,7 +92,7 @@ export function EstimateDialog({
                 ) : (
                   <>
                     未填写单价，
-                    <button type="button" className="link-btn" onClick={() => openSettings('usage')}>
+                    <button type="button" className="link-btn" onClick={() => openSettings('usage', 'prices')}>
                       去填写
                     </button>
                   </>
@@ -111,7 +114,7 @@ export function EstimateDialog({
           </p>
           <label className="inline-check">
             <input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
-            以后直接开始，不再显示估算
+            以后直接开始，不再显示估算（在 设置 → 翻译 里能再打开）
           </label>
         </div>
         <div className="modal-foot">

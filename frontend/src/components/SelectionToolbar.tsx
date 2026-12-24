@@ -272,7 +272,7 @@ export function SelectionToolbar() {
     close();
     window.getSelection()?.removeAllRanges();
     if (useChatStore.getState().notConfigured) {
-      toast('阅读助手还没有配置 API：请先在侧栏或 设置 → 阅读助手 中配置', 'error');
+      toast('阅读助手还没有设置', 'error', { label: '去设置', run: () => useViewStore.getState().openSettings('assistant') });
       return;
     }
     void useChatStore.getState().send(label, pageNo, { mode, quote: text });

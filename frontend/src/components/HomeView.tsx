@@ -6,7 +6,10 @@ import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { Icon } from './Icon';
 import { withTransition } from '../lib/transition';
-import { IMPORT_ACCEPT, IMPORT_HINT, canImport } from '../lib/files';
+import { findPapers, newBlank, pickFiles, pickFolder } from '../lib/addDocs';
+import { useSettingsStore } from '../stores/settings';
+import { AddButton } from './AddMenu';
+import { openDocMenu } from './library/DocMenu';
 import { CourseBar, PickBar, ShelfTabs, WeekHead, groupsOf, useDocDrop } from './library/Shelf';
 import { DOC_DRAG } from './library/drag';
 
@@ -62,8 +65,9 @@ export default function HomeView() {
   const documents = useDocStore((s) => s.documents);
   const openDocument = useDocStore((s) => s.openDocument);
   const uploading = useDocStore((s) => s.uploading);
-  const fileRef = useRef<HTMLInputElement>(null);
   const setHomeOpen = useViewStore((s) => s.setHomeOpen);
+  const openSettings = useViewStore((s) => s.openSettings);
+  const unset = useSettingsStore((s) => s.settings.api.configured === false);
   const courses = useLibraryStore((s) => s.courses);
   const shelf = useLibraryStore((s) => s.shelf);
   const course = courses.find((c) => c.id === shelf) ?? null;
@@ -89,60 +93,43 @@ export default function HomeView() {
   };
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
-  const pick = () => fileRef.current?.click();
-  /** one file is opened; several are put on the shelf one after the other */
-  const takeFiles = (files: File[]) => {
-    const good = files.filter((f) => canImport(f.name));
-    if (!good.length) {
-      if (files.length) useDocStore.setState({ error: IMPORT_HINT });
-      return;
-    }
-    if (good.length === 1) void useDocStore.getState().uploadFile(good[0], course?.id);
-    else void useLibraryStore.getState().importFiles(good.map((file) => ({ file, path: file.name })), course);
-  };
-  const newBlank = () => {
-    const d = new Date();
-    const title = `新文档 ${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    useViewStore.getState().setHomeOpen(false);
-    void useDocStore.getState().createBlank(title);
-  };
-  const input = (
-    <input
-      ref={fileRef}
-      type="file"
-      accept={IMPORT_ACCEPT}
-      multiple
-      hidden
-      onChange={(e) => {
-        takeFiles(Array.from(e.target.files ?? []));
-        e.target.value = '';
-      }}
-    />
-  );
-
   if (documents.length === 0) {
     return (
       <div className="home">
-        {input}
         <div className="home-start">
-          <button type="button" className="home-drop" onClick={pick} disabled={uploading}>
+          <button type="button" className="home-drop" onClick={pickFiles} disabled={uploading}>
             <span className="home-drop-icon">
               <Icon name="upload" size={26} />
             </span>
-            <span className="home-drop-title">{uploading ? '正在上传…' : '把 PDF、Word 或 PPT 拖到这里'}</span>
+            <span className="home-drop-title">{uploading ? '正在添加…' : '把 PDF、Word 或 PPT 拖到这里'}</span>
             <span className="home-drop-sub">一整门课的文件夹也可以，或者点击选择文件</span>
           </button>
-          <button type="button" className="btn home-blank" onClick={() => useViewStore.getState().openPaperSearch()}>
-            <Icon name="search" size={15} />
-            找论文：输入 arXiv 编号、DOI 或标题，一键导入
-          </button>
-          <button type="button" className="btn home-blank" onClick={newBlank} disabled={uploading}>
-            <Icon name="docPlus" size={15} />
-            或者从一张空白页开始，自己写一份
-          </button>
+          <div className="home-ways">
+            <button type="button" className="btn" onClick={pickFolder}>
+              <Icon name="library" size={15} />
+              导入一个文件夹
+            </button>
+            <button type="button" className="btn" onClick={findPapers} title="输入 arXiv 编号、DOI 或标题，下载论文并导入">
+              <Icon name="globe" size={15} />
+              找论文
+            </button>
+            <button type="button" className="btn" onClick={newBlank} disabled={uploading} title="从一张空白页开始，自己写一份 PDF">
+              <Icon name="docPlus" size={15} />
+              新建空白文档
+            </button>
+          </div>
           <ol className="home-steps">
-            <li>上传一份 PDF、Word 或 PPT（论文、课件、手册都可以）</li>
-            <li>在 ⚙ 设置里填好翻译 API，点「翻译全文」</li>
+            <li>添加一份 PDF、Word 或 PPT（论文、课件、手册都可以）</li>
+            <li>
+              {unset ? (
+                <button type="button" className="link-btn" onClick={() => openSettings('translate')}>
+                  设置翻译服务
+                </button>
+              ) : (
+                <span>翻译服务已经设置好</span>
+              )}
+              <span>，再点「翻译全文」</span>
+            </li>
             <li>左边原文、右边译文，版式一致，对照着读</li>
           </ol>
         </div>
@@ -190,8 +177,8 @@ export default function HomeView() {
     const on = picked?.has(id) ?? false;
     const of = shelf === 'all' ? courses.find((c) => c.id === d.course_id) : undefined;
     return (
+      <div key={d.id} className="home-cell">
       <button
-        key={d.id}
         type="button"
         className={`home-card${picked ? ' is-picking' : ''}${on ? ' is-picked' : ''}`}
         aria-pressed={picked ? on : undefined}
@@ -215,6 +202,11 @@ export default function HomeView() {
         }}
         onMouseEnter={(e) => !picked && armPeek(id, e.currentTarget)}
         onMouseLeave={() => dropPeek()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          dropPeek(false);
+          openDocMenu(id, e);
+        }}
       >
         <span className="home-thumb">
           <img
@@ -239,12 +231,24 @@ export default function HomeView() {
           <span style={{ width: `${st.pct}%` }} />
         </span>
       </button>
+      {!picked && (
+        <button
+          type="button"
+          className="home-more"
+          title="改名、归课程、删除"
+          aria-label={`${d.title} 的更多操作`}
+          onMouseEnter={() => dropPeek(false)}
+          onClick={(e) => openDocMenu(id, e.currentTarget)}
+        >
+          <Icon name="more" size={15} />
+        </button>
+      )}
+      </div>
     );
   };
 
   return (
     <div className="home">
-      {input}
       <div className="home-inner">
         {/* one thing in front: the document being read, shown at the page it was left on */}
         <section className="home-now" aria-label="继续阅读">
@@ -267,17 +271,8 @@ export default function HomeView() {
               <button type="button" className="btn btn-primary home-now-go" onClick={() => go(current)}>
                 {at > 1 ? '继续阅读' : '开始阅读'}
               </button>
-              <button type="button" className="btn" onClick={pick} disabled={uploading}>
-                <Icon name="upload" size={15} />
-                {uploading ? '正在上传…' : '添加文档'}
-              </button>
-              <button type="button" className="btn" onClick={() => useViewStore.getState().openPaperSearch()} title="输入 arXiv 编号、DOI 或标题，下载论文并导入">
-                <Icon name="search" size={15} />
-                找论文
-              </button>
-              <button type="button" className="btn" onClick={newBlank} disabled={uploading} title="从一张空白页开始，自己写一份 PDF">
-                <Icon name="docPlus" size={15} />
-                新建空白文档
+              <button type="button" className="icon-btn bordered" title="改名、归课程、删除" aria-label="这份文档的更多操作" onClick={(e) => openDocMenu(current.id, e.currentTarget)}>
+                <Icon name="more" size={16} />
               </button>
             </div>
           </div>
@@ -308,9 +303,10 @@ export default function HomeView() {
               <option value="progress">翻译进度</option>
               <option value="pages">页数</option>
             </select>
-            <button type="button" className={`btn btn-sm${picked ? ' active' : ''}`} aria-pressed={!!picked} title="勾选几份文档，一起归到课程或标上周数" onClick={() => setPicked(picked ? null : new Set())}>
+            <button type="button" className={`btn btn-sm${picked ? ' active' : ''}`} aria-pressed={!!picked} title="勾选几份文档，一起归到课程、标周数或删除" onClick={() => setPicked(picked ? null : new Set())}>
               整理
             </button>
+            <AddButton />
           </div>
           <ShelfTabs dropProps={dropProps} over={over} />
           {course && <CourseBar course={course} />}
@@ -324,12 +320,12 @@ export default function HomeView() {
               {g.week !== undefined && <WeekHead course={course!} week={g.week} docs={g.docs} />}
               <div className="home-grid">
                 {g.docs.map((d) => cardOf(d))}
-                {g.last && !q && !picked && (
-                  <button type="button" className="home-card home-add" onClick={pick} disabled={uploading}>
+                {!g.docs.length && !q && (
+                  <button type="button" className="home-card home-add" onClick={pickFiles} disabled={uploading}>
                     <span className="home-thumb">
                       <Icon name="plus" size={26} />
                     </span>
-                    <span className="home-card-title">{uploading ? '正在上传…' : '添加文档'}</span>
+                    <span className="home-card-title">{uploading ? '正在添加…' : '添加文档'}</span>
                     <span className="home-card-meta">{course ? '会放进这门课' : '点击选择，或拖到窗口里'}</span>
                   </button>
                 )}
@@ -369,6 +365,18 @@ export default function HomeView() {
               <div className="home-peek-actions">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => go(d)}>
                   {page > 1 ? '继续阅读' : '开始阅读'}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn bordered"
+                  title="改名、归课程、删除"
+                  aria-label="这份文档的更多操作"
+                  onClick={(e) => {
+                    openDocMenu(d.id, e.currentTarget);
+                    dropPeek(false);
+                  }}
+                >
+                  <Icon name="more" size={15} />
                 </button>
               </div>
             </div>

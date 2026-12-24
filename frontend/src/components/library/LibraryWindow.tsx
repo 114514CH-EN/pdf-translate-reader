@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { needsSetup } from '../../lib/needsSetup';
 import { goTo, useLibraryStore } from '../../stores/library';
 import { useViewStore } from '../../stores/view';
 import type { CourseSource, LibraryDocHits } from '../../types';
@@ -153,9 +154,9 @@ function Conversation() {
               <Markdown text={m.content} />
             </DocRefs.Provider>
             {!writing && <Sources sources={(m.sources ?? []).filter((s) => cited.has(s.n))} />}
-            {m.error && m.content.includes('尚未配置') && (
+            {m.error && needsSetup(m.content) && (
               <button type="button" className="btn btn-sm" onClick={() => useViewStore.getState().openSettings('assistant')}>
-                去配置
+                去设置
               </button>
             )}
           </div>

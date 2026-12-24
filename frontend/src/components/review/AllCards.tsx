@@ -49,7 +49,6 @@ export function AllCards() {
   );
   const put = (c: ReviewCard) => setCards((all) => (all ?? []).map((x) => (x.id === c.id ? c : x)));
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e), 'error');
-  const setPrefs = (p: { per_day?: number; new_per_day?: number }) => void api.reviewPrefs(p).then(() => refresh()).catch(fail);
 
   if (error) return <div className="rv-all"><div className="rv-note">{error}</div></div>;
   if (!cards) return <div className="rv-all"><div className="rv-note">正在读卡片…</div></div>;
@@ -160,26 +159,10 @@ export function AllCards() {
       </ul>
       {prefs && (
         <div className="rv-prefs">
-          <label>
-            每天最多
-            <select value={prefs.per_day} onChange={(e) => setPrefs({ per_day: Number(e.target.value) })}>
-              {[...new Set([10, 20, 30, 50, prefs.per_day])].sort((a, b) => a - b).map((n) => (
-                <option key={n} value={n}>
-                  {`${n} 张`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            其中新卡片
-            <select value={prefs.new_per_day} onChange={(e) => setPrefs({ new_per_day: Number(e.target.value) })}>
-              {[...new Set([0, 3, 6, 10, 15, prefs.new_per_day])].sort((a, b) => a - b).map((n) => (
-                <option key={n} value={n}>
-                  {`${n} 张`}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span>{`每天最多 ${prefs.per_day} 张，其中新卡片 ${prefs.new_per_day} 张`}</span>
+          <button type="button" className="link-btn" onClick={() => useViewStore.getState().openSettings('review')}>
+            改每天的量
+          </button>
           <span>术语和划线会从最近三周读过的文档里自己排进来</span>
         </div>
       )}
