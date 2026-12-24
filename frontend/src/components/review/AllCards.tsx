@@ -51,8 +51,8 @@ export function AllCards() {
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e), 'error');
   const setPrefs = (p: { per_day?: number; new_per_day?: number }) => void api.reviewPrefs(p).then(() => refresh()).catch(fail);
 
-  if (error) return <div className="rv-note">{error}</div>;
-  if (!cards) return <div className="rv-note">正在读卡片…</div>;
+  if (error) return <div className="rv-all"><div className="rv-note">{error}</div></div>;
+  if (!cards) return <div className="rv-all"><div className="rv-note">正在读卡片…</div></div>;
   return (
     <div className="rv-all">
       <div className="rv-all-bar">

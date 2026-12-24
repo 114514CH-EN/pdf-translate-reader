@@ -118,6 +118,16 @@ function textsInSight(): DOMRect[] {
  * scrolling brings no text there either; next, places that are free just now.
  */
 export function floorSpots(size: number, tall: number, floor: number): { x: number; w: number }[] {
+  // during the review the floor is the window sill: between the things on it
+  const sill = Array.from(document.querySelectorAll<HTMLElement>('.rv :is(.rv-books, .rv-plant, .rv-box, .rv-foot button)'))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0);
+  if (document.querySelector('.rv')) {
+    const free: { x: number; w: number }[] = [];
+    for (let x = 8; x <= window.innerWidth - size - 14; x += 12)
+      if (!sill.some((r) => r.right > x + size * 0.12 && r.left < x + size * 0.88)) free.push({ x, w: 1 });
+    return free;
+  }
   const texts = textsInSight();
   const things = Array.from(document.querySelectorAll<HTMLElement>('.sidebar :is(input, textarea, button, .note-item, .term-card, .ol-item)')).map((el) => el.getBoundingClientRect());
   const top = window.innerHeight - floor - tall;

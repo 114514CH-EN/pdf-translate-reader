@@ -82,12 +82,13 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 
 **Review**
 - **A daily round** (Review in the tab bar or on the home page): terms, highlighted passages, formulas and missed questions as a stack of cards that come back just before you would forget them, a few minutes a day. The answer is folded under the question: Space opens it, then "forgot / with effort / remembered". The open FSRS algorithm decides when a card comes next
+- It takes place at a window: the cards hang on a line, a bird settles there for every card you finish, and a remembered card flies into the box on the sill, into the day it comes back. The time, the season and the tower clock outside follow your computer's clock, and in the evening every finished card lights another window in the town. A button at the top right keeps one time of day, or removes the view
 - Terms and highlights need no work: a few join each day from the documents of the last three weeks, terms with the sentence they are used in. Edit the glossary and the card follows
 - **Formula cards**: select a formula (or click a formula block) and get a card that says what each quantity is, why the formula is needed and why it looks as it does, next to a picture of the original to check it against. You can edit it
 - **Questions about a page**: multiple choice and open ones. They stay with the page, so doing them again is free; the ones you miss join the daily round
 - Only writing formula cards and new questions calls the assistant's model. Reviewing costs nothing, and the records stay in the database on your computer
 
-![The daily round, with 小页 standing on the cards](docs/img/review.png)
+![The daily round: cards on a line at the window, with 小页 standing on them](docs/img/review.png)
 
 **Desktop pet edition (小页)**
 - A second interface for the same app: the reading assistant becomes a small pet that opens a chat bubble when clicked and pops up when you ask about selected text

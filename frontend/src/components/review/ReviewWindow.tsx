@@ -1,18 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
+import { keepSky, SKIES, skyChoice, type SkyChoice } from '../../lib/sky';
 import { tellPet, useReviewStore } from '../../stores/review';
 import { useViewStore } from '../../stores/view';
 import type { ReviewCard } from '../../types';
 import { Icon } from '../Icon';
 import { AllCards } from './AllCards';
 import { Back } from './CardFace';
-import { Deck, type Tally } from './Deck';
+import { Deck, underHead, type Tally } from './Deck';
 import { FormulaForm } from './FormulaForm';
+import { Line } from './Line';
+import { Scene, useSky } from './Scene';
+import { Sill } from './Sill';
 import './review.css';
+import './scene.css';
 
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 
-/** The coming week as small piles of cards. */
+/** One sheet on the line, where the cards were: the end of a round, or a word to the reader. */
+function Sheet({ birds = 0, party, className = 'rv-end', children }: { birds?: number; party?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <div className="rv-stage" onScroll={underHead}>
+      <div className="rv-deck" style={{ ['--under' as string]: 0 }}>
+        <Line birds={birds} party={party} />
+        <article className={`rv-sheet ${className}`}>{children}</article>
+      </div>
+    </div>
+  );
+}
+
+/** The coming week as small piles of cards (where the window has no room for the box). */
 function Ahead() {
   const ahead = useReviewStore((s) => s.today?.ahead);
   if (!ahead?.some((d) => d.n)) return null;
@@ -52,10 +69,13 @@ function Today() {
     setEnd(null);
   }, [round, today]);
   const finish = useCallback(
-    (t: Tally) => {
+    (t: Tally, saved: Promise<unknown> | null) => {
       setEnd(t);
       tellPet('done');
-      void refresh();
+      // the last answer has to have arrived before the numbers are asked for
+      void Promise.resolve(saved)
+        .catch(() => undefined)
+        .then(() => refresh());
     },
     [refresh],
   );
@@ -66,26 +86,25 @@ function Today() {
       useViewStore.getState().toast('没有更多可以排进来的了：去读几页，或者划几句', 'info');
       return;
     }
-    setCards(got);
-    setEnd(null);
+    useReviewStore.getState().again();
   };
 
   if (error && !today)
     return (
-      <div className="rv-note">
+      <Sheet className="rv-note">
         <p>{error}</p>
         <button type="button" className="btn" onClick={() => void useReviewStore.getState().openToday()}>
           重试
         </button>
-      </div>
+      </Sheet>
     );
-  if (!today || !cards) return <div className="rv-note">正在拿今天的卡片…</div>;
+  if (!today || !cards) return <Sheet className="rv-note">正在拿今天的卡片…</Sheet>;
   if (cards.length && !end) return <Deck key={`${round}:${cards[0].id}:${cards.length}`} cards={cards} quiz={false} onEnd={finish} />;
 
   const n = end ? end.right + end.hard + end.wrong : today.done;
   const nothing = !end && !today.learning && !today.done;
   return (
-    <div className="rv-end">
+    <Sheet birds={n} party={!!end}>
       {nothing ? (
         <>
           <h2>还没有可以复习的卡片</h2>
@@ -128,7 +147,7 @@ function Today() {
           回去读书
         </button>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -150,7 +169,7 @@ function Quiz() {
   if (!end) return <Deck key={`${round}:${lap}`} cards={cards} quiz onEnd={finish} />;
   const n = end.right + end.wrong + end.hard;
   return (
-    <div className="rv-end">
+    <Sheet birds={end.right} party>
       <h2>
         {`${n} 道题，答对 ${end.right} 道`}
       </h2>
@@ -176,16 +195,17 @@ function Quiz() {
           回去读书
         </button>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
 function Writing({ text }: { text: string }) {
   return (
-    <div className="rv-stage">
-      <div className="rv-count">{text}</div>
+    <div className="rv-stage" onScroll={underHead}>
       <div className="rv-deck" style={{ ['--under' as string]: 0 }}>
+        <Line birds={0} />
         <article className="rv-card is-writing" aria-busy="true">
+          <p className="rv-saying">{text}</p>
           {[62, 88, 74, 40].map((w, i) => (
             <span key={i} className="rv-line" style={{ width: `${w}%`, ['--i' as string]: i }} />
           ))}
@@ -198,7 +218,7 @@ function Writing({ text }: { text: string }) {
 function Failed({ error, onRetry, onSettings }: { error: string; onRetry: () => void; onSettings: () => void }) {
   const setup = error.includes('尚未配置') || error.includes('还没有填写');
   return (
-    <div className="rv-end">
+    <Sheet>
       <h2>{setup ? '先配置阅读助手' : '没有写成'}</h2>
       <p>{error}</p>
       <div className="rv-end-do">
@@ -211,7 +231,7 @@ function Failed({ error, onRetry, onSettings }: { error: string; onRetry: () => 
           重试
         </button>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -225,21 +245,21 @@ function Made() {
   if (error) return <Failed error={error} onRetry={() => void useReviewStore.getState().makeFormula()} onSettings={() => openSettings('assistant')} />;
   if (!cards.length)
     return (
-      <div className="rv-end">
+      <Sheet>
         <h2>没有留下卡片</h2>
         <div className="rv-end-do">
           <button type="button" className="btn btn-primary" autoFocus onClick={close}>
             回去读书
           </button>
         </div>
-      </div>
+      </Sheet>
     );
   return (
     <>
-      <div className="rv-stage">
-        <div className="rv-count">{cards.length > 1 ? `做好了 ${cards.length} 张，先对一遍` : '做好了，先对一遍'}</div>
-        {cards.map((c) => (
+      <div className="rv-stage" onScroll={underHead}>
+        {cards.map((c, i) => (
           <div className="rv-deck" key={c.id} style={{ ['--under' as string]: 0 }}>
+            {i === 0 && <Line birds={0} />}
             <article className="rv-card is-shown">
               {editing === c.id ? (
                 <FormulaForm
@@ -253,7 +273,10 @@ function Made() {
               ) : (
                 <>
                   <header className="rv-from">
-                    <span>公式</span>
+                    <span className="rv-kind">
+                      公式
+                      {i === 0 && <span className="rv-count">{cards.length > 1 ? `做好了 ${cards.length} 张，先对一遍` : '做好了，先对一遍'}</span>}
+                    </span>
                     <span className="rv-from-do">
                       <button type="button" className="link-btn" onClick={() => setEditing(c.id)}>
                         改内容
@@ -296,18 +319,71 @@ function Made() {
   );
 }
 
+/** 窗外: the time as it is, one time of day for good, or none of it. */
+function SkyMenu({ choice, night, open, setOpen, onPick }: { choice: SkyChoice; night: boolean; open: boolean; setOpen: (v: boolean) => void; onPick: (c: SkyChoice) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [open, setOpen]);
+  return (
+    <div className="rv-sky" ref={box}>
+      <button type="button" className="icon-btn" title="窗外" aria-label="窗外" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={night ? 'moon' : 'sun'} size={18} />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {SKIES.map(([k, name]) => (
+            <button
+              key={k}
+              type="button"
+              role="menuitemradio"
+              aria-checked={choice === k}
+              className="menu-item"
+              onClick={() => {
+                onPick(k);
+                setOpen(false);
+              }}
+            >
+              <span>{name}</span>
+              {choice === k && <Icon name="check" size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ReviewWindow() {
+  const view = useReviewStore((s) => s.view);
+  return view ? <Room /> : null;
+}
+
+function Room() {
   const view = useReviewStore((s) => s.view);
   const page = useReviewStore((s) => s.page);
   const today = useReviewStore((s) => s.today);
   const close = useReviewStore((s) => s.close);
   const openToday = useReviewStore((s) => s.openToday);
   const openAll = useReviewStore((s) => s.openAll);
+  const landed = useReviewStore((s) => s.landed.length);
+  const [choice, setChoice] = useState(skyChoice);
+  const [menu, setMenu] = useState(false);
+  const menuOpen = useRef(false);
+  menuOpen.current = menu;
+  const { scheme, theme } = document.documentElement.dataset;
+  const paper = theme === 'eink';
+  const { now, sky } = useSky(paper && choice !== 'plain' ? 'day' : choice, scheme === 'dark');
+  const night = sky.hour === 'night' || sky.hour === 'dusk';
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!view) return;
     back.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.documentElement.dataset.review = '1';
     const onKey = (e: KeyboardEvent) => {
@@ -315,6 +391,7 @@ export function ReviewWindow() {
       const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select');
       if (e.key === 'Escape') {
         if (typing) (e.target as HTMLElement).blur();
+        else if (menuOpen.current) setMenu(false);
         else close();
         e.stopPropagation();
       } else if (e.key === 'Tab') {
@@ -335,12 +412,13 @@ export function ReviewWindow() {
       delete document.documentElement.dataset.review;
       back.current?.focus?.({ preventScroll: true });
     };
-  }, [view, close]);
+  }, [close]);
 
-  if (!view) return null;
   const tabs = view === 'today' || view === 'all';
   return (
-    <div className="rv" role="dialog" aria-modal="true" aria-label={tabs ? '复习' : view === 'quiz' ? '本页自测' : '公式卡'} ref={box}>
+    <div className="rv" role="dialog" aria-modal="true" aria-label={tabs ? '复习' : view === 'quiz' ? '本页自测' : '公式卡'} ref={box} data-hour={sky.hour} data-season={sky.season} data-plain={choice === 'plain' || undefined}>
+      <Scene now={now} sky={sky} plain={choice === 'plain'} lit={(today?.done ?? 0) + landed} />
+      <Sill />
       <header className="rv-head">
         {tabs ? (
           <div className="rv-tabs" role="tablist">
@@ -355,11 +433,23 @@ export function ReviewWindow() {
           <h1>{view === 'quiz' ? `第 ${page} 页自测` : '公式卡'}</h1>
         )}
         {tabs && !!today && today.streak > 1 && <span className="rv-streak">{`连续 ${today.streak} 天`}</span>}
+        {!paper && (
+          <SkyMenu
+            choice={choice}
+            night={night}
+            open={menu}
+            setOpen={setMenu}
+            onPick={(c) => {
+              keepSky(c);
+              setChoice(c);
+            }}
+          />
+        )}
         <button type="button" className="icon-btn rv-close" title="关闭（Esc）" aria-label="关闭" onClick={close}>
           <Icon name="close" size={18} />
         </button>
       </header>
-      <div className={`rv-body${view === 'all' ? '' : ' is-round'}`}>
+      <div className={`rv-body${view === 'all' ? ' is-all' : ''}`}>
         {view === 'today' && <Today />}
         {view === 'all' && <AllCards />}
         {view === 'quiz' && <Quiz />}

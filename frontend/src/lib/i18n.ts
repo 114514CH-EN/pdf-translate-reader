@@ -54,6 +54,7 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^没能开始识别：(.+)$/, (m) => `Could not start reading: ${EN[m[1]] ?? m[1]}`],
   [/^识字 (\d+\/\d+)$/, (m) => `Reading ${m[1]}`],
   [/^(\d+) 页扫描页，我都看过啦 ✓$/, (m) => `I have read all ${m[1]} scanned pages ✓`],
+  [/^你连续复习了 (\d+) 天，它长到了这么高$/, (m) => `${m[1]} days in a row have made it this tall`],
   [/^第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页，共 (\d+) 页$/, (m) => `Page ${m[1]} of ${m[2]}`],
   [/^读到第 (\d+) 页$/, (m) => `Stopped at page ${m[1]}`],
@@ -207,7 +208,7 @@ export function en(text: string): string | null {
 
 /** What is being read, typed or named by the reader: never translated. */
 const KEEP =
-  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
+  '.shelf-name, .home-card-course, .lib-doc-title, .lib-hit-text, .lib-question, .lib-notes, .lib-file, .rv-word, .rv-context, .rv-passage, .rv-answer, .rv-meaning, .rv-hint, .rv-tex, .rv-parts, .rv-options, .rv-row-title, .rv-source-title, .rv-books, .rv-row-doc, .abs-page, .pdf-page, .flow-view, .note-content, .hl-quote, .md, .chat-msg, .chat-list, textarea, input, [contenteditable="true"], .lang-switch, ' +
   '.term-input, .home-card-title, .home-now-title, .home-peek-title, .doc-tab-title, .lib-title, .katex, .formula-preview, code, pre, script, style, .pet-bubble';
 const ATTRS = ['title', 'placeholder', 'aria-label'];
 

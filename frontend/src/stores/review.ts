@@ -29,6 +29,13 @@ export interface FormulaRequest {
 
 const why = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));
 
+export interface Landing {
+  id: number;
+  day: number;
+  /** still in the air */
+  flying: boolean;
+}
+
 interface ReviewState {
   view: ReviewView | null;
   /** null until asked for */
@@ -42,6 +49,11 @@ interface ReviewState {
   error: string;
   /** a new list of cards to go through */
   round: number;
+  /** cards that went into the box in this round, by the days until they come back (the box shows
+   *  them at once; the next `refresh` brings the same numbers from the program) */
+  landed: Landing[];
+  /** the document the card on top is from */
+  showing: string | null;
 
   refresh: (more?: number) => Promise<void>;
   openToday: () => Promise<void>;
@@ -51,6 +63,11 @@ interface ReviewState {
   /** no arguments: the same once more */
   makeFormula: (docId?: string, req?: FormulaRequest) => Promise<void>;
   putCards: (cards: ReviewCard[]) => void;
+  /** another round of what `refresh` has brought */
+  again: () => void;
+  land: (id: number, day: number, flying: boolean) => void;
+  unland: (id: number) => void;
+  show: (title: string | null) => void;
   close: () => void;
 }
 
@@ -66,11 +83,13 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   writing: false,
   error: '',
   round: 0,
+  landed: [],
+  showing: null,
 
   async refresh(more = 0) {
     try {
       const today = await api.reviewToday(studyDay(), more);
-      set({ today, error: '' });
+      set({ today, error: '', landed: [] });
     } catch (e) {
       set({ error: why(e) });
     }
@@ -140,9 +159,21 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   putCards(cards) {
     set({ cards });
   },
+  again() {
+    set((s) => ({ round: s.round + 1 }));
+  },
+  land(id, day, flying) {
+    set((s) => ({ landed: [...s.landed.filter((x) => x.id !== id), { id, day, flying }] }));
+  },
+  unland(id) {
+    set((s) => ({ landed: s.landed.filter((x) => x.id !== id) }));
+  },
+  show(showing) {
+    if (get().showing !== showing) set({ showing });
+  },
   close() {
     asked += 1;
-    set({ view: null, writing: false, error: '', cards: [] });
+    set({ view: null, writing: false, error: '', cards: [], showing: null });
     tellPet('close');
     void get().refresh();
   },

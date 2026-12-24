@@ -530,4 +530,15 @@ export const EN: Record<string, string> = {
   '这份 PDF 里没有找到文字，所以没有可以翻译的内容。': 'No text was found in this PDF, so there is nothing to translate.',
   '这个安装里没有文字识别模型': 'This installation has no text recognition',
   '没有需要识别的扫描页': 'There are no scanned pages left to read',
+  // ---- 复习的窗边 ----
+  '窗外': 'Outside the window',
+  '跟着时间': 'As it is now',
+  '清晨': 'Early morning',
+  '白天': 'Daytime',
+  '傍晚': 'Evening',
+  '夜里': 'Night',
+  '不要风景': 'No view',
+  '以后': 'Later',
+  '每天复习，它就会长高': 'It grows taller with every day you review',
+  '刚种下': 'Just planted',
 };

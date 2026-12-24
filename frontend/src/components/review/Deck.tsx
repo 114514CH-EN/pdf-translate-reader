@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react';
 import { api } from '../../api/client';
 import { useDocStore } from '../../stores/doc';
 import { studyDay, tellPet, useReviewStore } from '../../stores/review';
@@ -7,6 +7,7 @@ import type { Grade, ReviewCard } from '../../types';
 import { Icon } from '../Icon';
 import { InlineMarkdown } from '../Markdown';
 import { Back, Front, KIND_NAME } from './CardFace';
+import { Line } from './Line';
 
 export interface Tally {
   right: number;
@@ -26,7 +27,44 @@ interface Step {
 }
 
 export const inDays = (n: number) => (n <= 1 ? '明天' : `${n} 天后`);
+/** A long card that is scrolled fades out below the header (review.css). */
+export const underHead = (e: UIEvent<HTMLElement>) => e.currentTarget.toggleAttribute('data-down', e.currentTarget.scrollTop > 4);
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.theme === 'eink';
+
+/** A card that is done flies into the compartment of the day it comes back on. False: there is no
+ *  box to be seen (a narrow window), or nothing is to move. */
+function flyToBox(id: number, day: number): boolean {
+  const card = document.querySelector<HTMLElement>('.rv-card');
+  const slot = document.querySelector<HTMLElement>(`.rv-box [data-slot="${Math.min(8, day)}"]`);
+  const room = card?.closest('.rv');
+  if (!card || !slot || !room || !slot.offsetParent || calm()) return false;
+  const a = card.getBoundingClientRect();
+  const b = slot.getBoundingClientRect();
+  const h = Math.min(a.height, 240);
+  const ghost = document.createElement('div');
+  ghost.className = 'rv-ghost';
+  Object.assign(ghost.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${h}px` });
+  room.appendChild(ghost);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+  const dy = b.top + 26 - (a.top + h / 2);
+  const small = (b.width * 0.8) / a.width;
+  const done = () => {
+    ghost.remove();
+    const s = useReviewStore.getState();
+    // (undone while it was in the air: then it is not there any more)
+    if (s.landed.some((x) => x.id === id && x.flying)) s.land(id, day, false);
+  };
+  ghost.animate(
+    [
+      { transform: 'none' },
+      { transform: `translate(${dx * 0.42}px, ${dy * 0.12 - 26}px) rotate(7deg) scale(0.5)`, offset: 0.4 },
+      { transform: `translate(${dx}px, ${dy - 74}px) rotate(-4deg) scale(${small * 1.25})`, offset: 0.8 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${small})` },
+    ],
+    { duration: 640, easing: 'cubic-bezier(0.45, 0.05, 0.5, 1)' },
+  ).onfinish = done;
+  return true;
+}
 
 /** Leave the window and stand at the place in the document a card came from. */
 export function goToSource(card: ReviewCard) {
@@ -50,12 +88,12 @@ export function goToSource(card: ReviewCard) {
  * A stack of cards. The answer unfolds below the question, which stays where it is. A card
  * that was known leaves the stack; one that was not goes back underneath and comes round again.
  */
-export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolean; onEnd: (t: Tally) => void }) {
+export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolean; onEnd: (t: Tally, saved: Promise<unknown> | null) => void }) {
   const [queue, setQueue] = useState<Turn[]>(() => cards.map((card) => ({ card, again: false })));
   const [tally, setTally] = useState<Tally>({ right: 0, hard: 0, wrong: 0 });
   const [shown, setShown] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
-  const [leaving, setLeaving] = useState<'' | 'out' | 'under'>('');
+  const [leaving, setLeaving] = useState<'' | 'out' | 'under' | 'gone'>('');
   const [steps, setSteps] = useState<Step[]>([]);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -88,14 +126,20 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
         setShown(false);
         setPicked(null);
         setQueue(after);
-        if (!after.length) onEnd(next);
+        if (!after.length) onEnd(next, log);
       };
+      const comesAgain = after.length > rest.length;
+      // a question answered right at first is kept with its page and does not come back
+      const kept = turn.card.kind === 'quiz' && turn.card.state !== 'on' && !missed;
+      const day = comesAgain || kept || (quiz && !missed) ? 0 : turn.again || missed ? 1 : (turn.card.next?.[String(g) as '2' | '3'] ?? 0);
+      const flies = day > 0 && flyToBox(turn.card.id, day);
+      if (day > 0) useReviewStore.getState().land(turn.card.id, day, flies);
       if (calm()) {
         go();
         return;
       }
-      setLeaving(missed && after.length > rest.length ? 'under' : 'out');
-      timer.current = window.setTimeout(go, 230);
+      setLeaving(flies ? 'gone' : comesAgain ? 'under' : 'out');
+      timer.current = window.setTimeout(go, flies ? 70 : 230);
     },
     [turn, leaving, tally, queue, quiz, choice, onEnd],
   );
@@ -119,6 +163,7 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
     setTally(last.tally);
     setShown(false);
     setPicked(null);
+    if (last.queue[0]) useReviewStore.getState().unland(last.queue[0].card.id);
     void last.log?.then((id) => api.undoGrade(id)).catch(() => undefined);
   }, [steps, leaving]);
 
@@ -150,21 +195,27 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
+  const from = card?.doc_title ?? null;
+  useEffect(() => useReviewStore.getState().show(from), [from]);
+
   if (!card || !turn) return null;
   const nth = Math.min(total, total - left + (turn.again ? 0 : 1));
   return (
     <>
-      <div className="rv-stage">
-        <div className="rv-count" aria-live="polite">
-          {turn.again ? '再看一眼刚才忘的' : `第 ${nth} 张，共 ${total} 张`}
-        </div>
+      <div className="rv-stage" onScroll={underHead}>
         <div className="rv-deck" style={{ ['--under' as string]: Math.min(4, queue.length - 1) }}>
+          <Line birds={quiz ? tally.right : total - queue.length} />
           {Array.from({ length: Math.min(4, queue.length - 1) }, (_, i) => (
             <span key={i} className="rv-under" style={{ ['--i' as string]: i + 1 }} aria-hidden="true" />
           ))}
           <article className={`rv-card${leaving ? ` is-${leaving}` : ''}${shown ? ' is-shown' : ''}`} key={`${card.id}:${turn.again}`} aria-label={`${KIND_NAME[card.kind]}卡片`}>
             <header className="rv-from">
-              <span>{KIND_NAME[card.kind]}</span>
+              <span className="rv-kind">
+                {KIND_NAME[card.kind]}
+                <span className="rv-count" aria-live="polite">
+                  {turn.again ? '再看一眼刚才忘的' : `第 ${nth} 张，共 ${total} 张`}
+                </span>
+              </span>
               {card.doc_title && (
                 <button type="button" className="rv-source" title={card.page_no ? `翻到原文第 ${card.page_no} 页` : undefined} disabled={!card.page_no} onClick={() => goToSource(card)}>
                   <span className="rv-source-title">{card.doc_title}</span>
@@ -202,7 +253,7 @@ export function Deck({ cards, quiz, onEnd }: { cards: ReviewCard[]; quiz: boolea
         </div>
       </div>
       <footer className="rv-foot">
-        <button type="button" className="btn btn-ghost btn-sm rv-undo" disabled={!steps.length} title="撤销上一张（Ctrl+Z）" onClick={undo}>
+        <button type="button" className="btn btn-sm rv-undo" disabled={!steps.length} title="撤销上一张（Ctrl+Z）" onClick={undo}>
           撤销
         </button>
         {choice ? (

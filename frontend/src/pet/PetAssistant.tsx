@@ -1006,7 +1006,7 @@ export function PetAssistant() {
 
   const lastActivity = useRef(Date.now());
   const tipsOnRef = useRef(tipsOn);
-  tipsOnRef.current = tipsOn;
+  tipsOnRef.current = tipsOn && !reviewing; // (its remarks would lie on the card one is thinking about)
 
   const pettedAt = useRef(0);
   const cheeredAt = useRef(0);
@@ -1735,7 +1735,7 @@ export function PetAssistant() {
   const turnedDown = useRef(0);
   useEffect(() => {
     setTip((t) => (t && t.page !== currentPage ? null : t));
-    if (!docId || !tipsOn || presence !== 'normal' || focusPhase === 'focus') return;
+    if (!docId || !tipsOn || reviewing || presence !== 'normal' || focusPhase === 'focus') return;
     const key = `${docId}:${currentPage}`;
     if (tipped.current.has(key)) return;
     const timer = window.setTimeout(() => {
@@ -1751,7 +1751,7 @@ export function PetAssistant() {
       setTip({ ...offer, page: currentPage });
     }, TIP_DWELL_MS);
     return () => window.clearTimeout(timer);
-  }, [docId, currentPage, tipsOn, presence, focusPhase]);
+  }, [docId, currentPage, tipsOn, reviewing, presence, focusPhase]);
   useEffect(() => {
     if (!tip) return;
     setSay(null); // an offer comes before whatever it was just chatting about
@@ -1829,22 +1829,50 @@ export function PetAssistant() {
   useEffect(() => {
     if (!reviewing || presenceRef.current !== 'normal') return;
     let tries = 0;
+    // the list of all cards: nothing to stand on, but not in front of the things on the sill either
+    const stepAside = () => {
+      const from = posRef.current.x;
+      const to = floorX(from);
+      if (perch.current || dragRef.current || Math.abs(to - from) < 24) return;
+      const secs = clamp(Math.abs(to - from) / 260, 0.4, 2.6);
+      rootRef.current?.style.setProperty('transition-duration', `${secs}s`);
+      setHeading(to < from ? 'left' : 'right');
+      setWalking(true);
+      place({ x: to, y: GROUND });
+      watchTimer.current = window.setTimeout(() => {
+        setWalking(false);
+        rootRef.current?.style.removeProperty('transition-duration');
+      }, secs * 1000);
+    };
     const go = () => {
       tries += 1;
       const el = document.querySelector<HTMLElement>('.rv-deck');
       if (!el) {
         if (tries < 14) watchTimer.current = window.setTimeout(go, 150);
+        else stepAside();
         return;
       }
       if (!climbsRef.current || dragRef.current || !(physicsRef.current.bounce || physicsRef.current.inertia)) return;
-      const ledge: Ledge = { el, kind: 'card', fx0: 0, fx1: 1, fy: 0 };
+      // (another stack may be hung up in its place while the pet is on it, or on its way)
+      const ledge: Ledge = {
+        get el() {
+          return el.isConnected ? el : (document.querySelector<HTMLElement>('.rv-deck') ?? el);
+        },
+        kind: 'card',
+        fx0: 0,
+        fx1: 1,
+        fy: 0,
+      };
       const e = edgeOf(ledge, GROUND, tallRef.current * 0.7);
       if (e) leapOnto(ledge, (e.x1 - sizeRef.current * 0.6 - e.left) / e.width, 'duty', () => setHeading('left'));
     };
     window.clearTimeout(watchTimer.current);
     watchTimer.current = window.setTimeout(go, 260);
-    return () => window.clearTimeout(watchTimer.current);
-  }, [reviewing, round, leapOnto]);
+    return () => {
+      window.clearTimeout(watchTimer.current);
+      setWalking(false);
+    };
+  }, [reviewing, round, leapOnto, floorX, perch, place]);
   const askedToday = useRef(readStore(OFFERED_KEY, (r) => r, ''));
   const dueNow = reviewToday?.cards.length ?? 0;
   useEffect(() => {
