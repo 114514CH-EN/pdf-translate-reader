@@ -198,12 +198,13 @@ def cut_short(src: str, tgt: str, lang: str) -> bool:
 
 
 _DOTS = re.compile(r"(?:[。.]\s*){3,}")
+_SPACED = re.compile(r"([，、])\s*\.\s+\.\s+\.")  # "X1，. . .，Xn" (a list in half-width signs stays as it is)
 
 
 def tidy(text: str, lang: str) -> str:
     """Small things models get wrong however they are asked."""
     if (lang or "").startswith("zh"):
-        text = _DOTS.sub(lambda m: "……" if "。" in m.group(0) else m.group(0), text)
+        text = _DOTS.sub(lambda m: "……" if "。" in m.group(0) else m.group(0), _SPACED.sub(r"\1……", text))
     return text
 
 
@@ -471,6 +472,35 @@ def _key_terms_for(doc_id: int, lang: str, text: str, glossary: list[dict]) -> l
     return key_terms.in_text(terms or [], text, {t["src_term"].lower() for t in glossary})[:30]
 
 
+def _md_rows(md: str) -> list[list[str]]:
+    rows = [ln.strip().strip("|").split("|") for ln in md.splitlines() if ln.strip().startswith("|")]
+    return [[c.strip() for c in r] for r in rows if not all(re.fullmatch(r":?-{3,}:?", c.strip()) for c in r)]
+
+
+def _cut_tables(doc_id: int, batch: list[dict]) -> dict[int, str]:
+    """Tables that go on after a page break in the middle of their sentences → the last row of
+    the part before: "only slightly wrong." alone was translated as "wrong."."""
+    out: dict[int, str] = {}
+    for b in batch:
+        if b["type"] != "table" or b["page_no"] < 2:
+            continue
+        rows = _md_rows(b["src"])
+        if not rows or not any(re.match(r"[a-z]", c) for c in rows[0]):
+            continue
+        with get_db() as db:
+            before = db.execute(
+                "SELECT text, meta_json, type FROM blocks WHERE doc_id=? AND page_no=? AND type!='image' ORDER BY order_idx DESC LIMIT 1",
+                (doc_id, b["page_no"] - 1)).fetchone()
+            first = db.execute(
+                "SELECT id FROM blocks WHERE doc_id=? AND page_no=? AND type!='image' ORDER BY order_idx LIMIT 1", (doc_id, b["page_no"])).fetchone()
+        if not before or before["type"] != "table" or not first or first["id"] != b["id"]:
+            continue
+        last = (_md_rows(json.loads(before["meta_json"] or "{}").get("ph") or before["text"]) or [[]])[-1]
+        if len(last) == len(rows[0]) and any(c and not re.search(r"[.!?。！？]$", c) for c in last):
+            out[b["id"]] = "| " + " | ".join(last) + " |"
+    return out
+
+
 def _store_batch(job_id, batch, results, failed_ids, done_count, target_lang, model, glossary_rev) -> int:
     for b in batch:
         if b["id"] in results:
@@ -512,6 +542,7 @@ async def _translate_batch(
         heading_trail=trail,
         prev_digests=digests,
         key_terms=_key_terms_for(doc_id, target_lang, texts, terms),
+        cut_tables=_cut_tables(doc_id, batch),
     )
     ids = [b["id"] for b in batch]
     async with SEM:

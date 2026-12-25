@@ -322,6 +322,66 @@ def _normalize_table(tbl, words: list[tuple]) -> tuple[int, int, list[dict]]:
     return len(grid_rows), n_cols, out
 
 
+def _grid_without_bars(bbox: list[float], rules: tuple) -> tuple[int, int, list[dict]] | None:
+    """The cells of a ruled table that has fractions in it, from its rules alone.
+
+    Taken for rules, the bars make a sheet of five worked answers a table of 34 rows and four
+    columns. A rule of the table ends at rules that cross it, a bar in the open.
+    None: no bars here, or not a plain grid.
+    """
+    x0, y0, x1, y1 = bbox
+    near = 3.0
+    vs = [v for v in rules[1] if x0 - 4 <= v[0] <= x1 + 4 and min(v[2], y1) - max(v[1], y0) > 0]
+    hs = [h for h in rules[0] if y0 - 4 <= h[0] <= y1 + 4 and min(h[2], x1) - max(h[1], x0) > 0]
+
+    def held(h: tuple[float, float, float]) -> bool:
+        return all(any(abs(x - end) <= near and a - near <= h[0] <= b + near for x, a, b in vs) for end in (h[1], h[2]))
+
+    real = [h for h in hs if held(h)]
+    bars = [h for h in hs if h not in real]
+    if len(bars) < 2 or len(real) < 2 or any(b - a > 0.35 * (x1 - x0) for _, a, b in bars):
+        return None
+    sides = [v for v in vs if all(any(abs(y - end) <= near and a - near <= v[0] <= b + near for y, a, b in real) for end in (v[1], v[2]))]
+
+    def places(at: list[float]) -> list[float]:
+        out: list[float] = []
+        for p in sorted(at):
+            if not out or p - out[-1] > near:
+                out.append(p)
+        return out
+
+    ys, xs = places([h[0] for h in real]), places([v[0] for v in sides])
+    if len(ys) < 2 or len(xs) < 2:
+        return None
+
+    def ruled(lines: list[tuple], at: float, a: float, b: float) -> bool:
+        return any(abs(p - at) <= near and min(q, b) - max(o, a) >= 0.9 * (b - a) for p, o, q in lines)
+
+    n_rows, n_cols = len(ys) - 1, len(xs) - 1
+    owner: dict[tuple[int, int], tuple[int, int]] = {}
+    out: list[dict] = []
+    for r in range(n_rows):
+        for c in range(n_cols):
+            if (r, c) in owner:
+                continue
+            c2 = c + 1
+            while c2 < n_cols and (r, c2) not in owner and not ruled(sides, xs[c2], ys[r], ys[r + 1]):
+                c2 += 1
+            r2 = r + 1
+            while r2 < n_rows and not any(ruled(real, ys[r2], xs[k], xs[k + 1]) for k in range(c, c2)):
+                r2 += 1
+            for rr in range(r, r2):
+                for cc in range(c, c2):
+                    if (rr, cc) in owner:
+                        return None  # not made of rectangles
+                    owner[rr, cc] = (r, c)
+            cell = {"row": r, "col": c, "bbox": [xs[c], ys[r], xs[c2], ys[r2]]}
+            if c2 - c > 1:
+                cell["colspan"] = c2 - c
+            out.append(cell)
+    return n_rows, n_cols, out
+
+
 def _page_rules(page: fitz.Page) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
     """Horizontal (y, x0, x1) and vertical (x, y0, y1) rules drawn on the page.
 
@@ -447,6 +507,92 @@ def _split_by_partial_rules(cells: list[dict], n_rows: int, rules: tuple) -> tup
     return new_row, out
 
 
+_VALUE = re.compile(r"^[(\[]?[<>≤≥~≈±+\-−–]?\s?[$£€]?\d[\d.,:/]*(?:\s?[×x]\s?\d+)?\s?(?:%|[a-zA-Zµμ°Ω]{1,3})?[)\]*†‡]?$|^[-−–—]$|^(?:n/?a|yes|no)$", re.I)
+
+
+def _split_records(cells: list[dict], n_rows: int, words: list[tuple], rules: tuple) -> tuple[int, list[dict]]:
+    """Rows that no rule parts: "Oak / Elm / Ash" in one cell, "12.5 / 9.1 / 14.0" beside it.
+
+    Common in LaTeX tables, which often have rules down the table but few across it: find_tables
+    makes one row of all of them, and the translation of three names in one cell no longer
+    stands beside its numbers. A column with a single value on each line shows that every line
+    is a record; the other columns have to keep to the same lines. Text that wraps does not.
+    """
+    if not cells:
+        return n_rows, cells
+    hs = rules[0] if rules else []
+    by_row: dict[int, list[dict]] = {}
+    for c in cells:
+        by_row.setdefault(c["row"], []).append(c)
+    out: list[dict] = []
+    new_row = 0
+    for r in sorted(by_row):
+        row = by_row[r]
+        cuts = _record_cuts(row, words, hs)
+        if not cuts:
+            out.extend({**c, "row": new_row} for c in row)
+            new_row += 1
+            continue
+        for c in row:
+            x0, y0, x1, y1 = c["bbox"]
+            edges = [y0, *cuts, y1]
+            for k in range(len(edges) - 1):
+                piece = {key: v for key, v in c.items() if key not in ("text", "ph", "math", "math_ids")}
+                piece.update(row=new_row + k, bbox=[x0, edges[k], x1, edges[k + 1]])
+                out.append(piece)
+        new_row += len(cuts) + 1
+    return new_row, out
+
+
+def _record_cuts(row: list[dict], words: list[tuple], hs: list[tuple]) -> list[float]:
+    """Where to cut a row into its records (y), or nothing."""
+    if len(row) < 2 or any(c.get("colspan", 1) > 1 for c in row):
+        return []
+    y0 = min(c["bbox"][1] for c in row)
+    y1 = max(c["bbox"][3] for c in row)
+    if any(c["bbox"][1] > y0 + 3 or c["bbox"][3] < y1 - 3 for c in row):
+        return []  # cells of different heights: rules part them already
+    columns: list[list[tuple[float, float, str]]] = []  # per column: (centre, height, text) of its lines
+    for c in row:
+        x0, _, x1, _ = c["bbox"]
+        mine = [w for w in words if x0 - 1 <= (w[0] + w[2]) / 2 <= x1 + 1 and y0 - 1 <= (w[1] + w[3]) / 2 <= y1 + 1]
+        lines: list[list[tuple]] = []
+        for w in sorted(mine, key=lambda w: (w[1] + w[3]) / 2):
+            cy = (w[1] + w[3]) / 2
+            if lines and cy - sum((v[1] + v[3]) / 2 for v in lines[-1]) / len(lines[-1]) <= 0.45 * (w[3] - w[1]):
+                lines[-1].append(w)
+            else:
+                lines.append([w])
+        columns.append([(sum((v[1] + v[3]) / 2 for v in ln) / len(ln), max(v[3] - v[1] for v in ln),
+                         " ".join(v[4] for v in sorted(ln, key=lambda v: v[0]))) for ln in lines])
+    full = [col for col in columns if col]
+    most = max((len(col) for col in full), default=0)
+    if most < 2 or len(full) < 2:
+        return []
+    # the columns with one value to a line: they say where the records are
+    witnesses = [col for col in full if len(col) == most and all(_VALUE.match(t) for _, _, t in col)]
+    if not witnesses:
+        return []
+    at = [y for y, _, _ in witnesses[0]]
+    height = max(h for _, h, _ in witnesses[0])
+    if min(b - a for a, b in zip(at, at[1:])) < 0.8 * height:
+        return []  # a fraction, or a number with its exponent
+    if any(y0 + 3 < y < y1 - 3 and min(b, row[-1]["bbox"][2]) - max(a, row[0]["bbox"][0]) > 0 for y, a, b in hs):
+        return []  # fraction bars
+    others = 0
+    for col in full:
+        hits = [min(range(most), key=lambda k: abs(at[k] - y)) for y, _, _ in col]
+        if len(set(hits)) != len(hits) or any(abs(at[k] - y) > 0.3 * height for k, (y, _, _) in zip(hits, col)):
+            return []  # (centred beside several lines, or lines of its own: not one record to a line)
+        texts = [t for _, _, t in col]
+        if len(col) > 1 and texts[0][:1].isupper() and any(t[:1].isalpha() and t[:1].islower() for t in texts[1:]):
+            return []  # "Long name of a / single thing"
+        others += len(col) == most
+    if others < 2:
+        return []  # (one column of numbers beside a single entry may belong to that entry)
+    return [(a + b) / 2 for a, b in zip(at, at[1:])]
+
+
 _SENTENCE_END = re.compile(r"[.:;!?。：；！？)\]]\s*$")
 
 
@@ -549,7 +695,7 @@ def _merge_wrapped_rows(cells: list[dict], n_rows: int, rules: tuple, words: lis
     return new_row, out
 
 
-EXTRACT_VER = 31  # v31: table cells know their font and the line their text stands on; entries that start further out than the lines above them (a label with its text set in) are paragraphs of their own; the second line of a sentence set in a listing font is no listing; what stands at the right end of a line (marks, numbers) stays at the right; v30: paragraphs are told apart by the space between them; a letter with its superscript or subscript, and single letters chained to it by operators, are a formula; "tables" made of nothing but fraction bars are not tables; text that does not run from left to right is kept as it is; a cell whose formulas cannot be told from its words is shown from the page; v29: two-column pages read column by column — columns are found from the wide blocks first, so a short heading at the top of the right column no longer pulls both columns into one read row by row; v28: formulas in table cells are found by where their pieces are, not by their text (a fraction's numerator on the line above, an integral's path letter below); text | formula | text stored as separate lines of one block is one line again; misread glyphs are judged by how they come (one or two at a time, not in words) instead of by their ratio to Latin letters, which failed on pages full of squared terms; grad / div / curl are operator names and a formula font may set a stray word; v27: a font a page uses only for math-italic letters (no prose words) is a formula font, whatever its name (Word embeds Cambria Math as "CIDFont+F4"); v26: on a Latin-script page, one-to-three-character pieces of Indic / Ethiopic script are misread formula glyphs (Word Cambria Math: ∂ as Telugu, x as a Tamil digit, big parentheses as Ethiopic); v25: Word Cambria Math exponents that come out as Odia letters are formula pieces; a path of several filled rectangles (Word table borders) covers only those rectangles, not their outline — whole tables of text were taken for hidden; thin rules never hide text; v24: lines the PDF broke at a stacked superscript+subscript are joined again, and such a letter with its scripts is a formula; a formula of only small scripts sits on its line's baseline (superscripts stay raised); v23: a lone control code is a bullet, OT1 ligature codes (0x1B–0x1F) are letters again; a span with any private-use or other undrawable character is a formula, with the rest of its word (arev's remapped math-italic letters); formula letters no longer make the prose around them italic or bold; v22: private-use characters (math letters some fonts map there, e.g. arev's v, w) are formula runs; a bold title line and the plain line under it (author) are separate blocks; centred lines and blocks keep their centring; v21: table rows that exist only in some columns (vertically merged cells beside them) are split at their partial rules, raised exponents in the text font become Unicode superscripts (10⁵, not 105); v20: bold vectors (\\mathbf) and derivative dots inside their formula, centred titles and chart labels wrapped over two lines are one paragraph; v19: text painted over by a later opaque shape or picture (an old chart under a new one) is skipped; v18: lines rebuilt from math pieces (LaTeX fractions, numerators in the text font), formulas on consecutive lines kept apart, vector brackets and tall integral signs inside formula boxes, wordless blocks shown as formulas; v17: a text line broken by Word math into several PDF blocks (fractions, cases) is one line again; v16: wrapped lines of tall ruled table cells rejoined into one cell; v15: code blocks (monospace listings, only comments translated), Courier "o" sub-bullets, brackets pulled into formulas; v8: cell text inset/alignment + hanging list indents; v7: inline bold no longer splits paragraphs; v6 tab-stop segments; v5 mixed-cell placeholders
+EXTRACT_VER = 32  # v32: the bars of fractions inside a table are not its rules; records of a table that no rules part are rows of their own; v31: table cells know their font and the line their text stands on; entries that start further out than the lines above them (a label with its text set in) are paragraphs of their own; the second line of a sentence set in a listing font is no listing; what stands at the right end of a line (marks, numbers) stays at the right; v30: paragraphs are told apart by the space between them; a letter with its superscript or subscript, and single letters chained to it by operators, are a formula; "tables" made of nothing but fraction bars are not tables; text that does not run from left to right is kept as it is; a cell whose formulas cannot be told from its words is shown from the page; v29: two-column pages read column by column — columns are found from the wide blocks first, so a short heading at the top of the right column no longer pulls both columns into one read row by row; v28: formulas in table cells are found by where their pieces are, not by their text (a fraction's numerator on the line above, an integral's path letter below); text | formula | text stored as separate lines of one block is one line again; misread glyphs are judged by how they come (one or two at a time, not in words) instead of by their ratio to Latin letters, which failed on pages full of squared terms; grad / div / curl are operator names and a formula font may set a stray word; v27: a font a page uses only for math-italic letters (no prose words) is a formula font, whatever its name (Word embeds Cambria Math as "CIDFont+F4"); v26: on a Latin-script page, one-to-three-character pieces of Indic / Ethiopic script are misread formula glyphs (Word Cambria Math: ∂ as Telugu, x as a Tamil digit, big parentheses as Ethiopic); v25: Word Cambria Math exponents that come out as Odia letters are formula pieces; a path of several filled rectangles (Word table borders) covers only those rectangles, not their outline — whole tables of text were taken for hidden; thin rules never hide text; v24: lines the PDF broke at a stacked superscript+subscript are joined again, and such a letter with its scripts is a formula; a formula of only small scripts sits on its line's baseline (superscripts stay raised); v23: a lone control code is a bullet, OT1 ligature codes (0x1B–0x1F) are letters again; a span with any private-use or other undrawable character is a formula, with the rest of its word (arev's remapped math-italic letters); formula letters no longer make the prose around them italic or bold; v22: private-use characters (math letters some fonts map there, e.g. arev's v, w) are formula runs; a bold title line and the plain line under it (author) are separate blocks; centred lines and blocks keep their centring; v21: table rows that exist only in some columns (vertically merged cells beside them) are split at their partial rules, raised exponents in the text font become Unicode superscripts (10⁵, not 105); v20: bold vectors (\\mathbf) and derivative dots inside their formula, centred titles and chart labels wrapped over two lines are one paragraph; v19: text painted over by a later opaque shape or picture (an old chart under a new one) is skipped; v18: lines rebuilt from math pieces (LaTeX fractions, numerators in the text font), formulas on consecutive lines kept apart, vector brackets and tall integral signs inside formula boxes, wordless blocks shown as formulas; v17: a text line broken by Word math into several PDF blocks (fractions, cases) is one line again; v16: wrapped lines of tall ruled table cells rejoined into one cell; v15: code blocks (monospace listings, only comments translated), Courier "o" sub-bullets, brackets pulled into formulas; v8: cell text inset/alignment + hanging list indents; v7: inline bold no longer splits paragraphs; v6 tab-stop segments; v5 mixed-cell placeholders
 # v6: tab-stop segments split; v5: formula placeholders inside mixed table cells; v4: same-baseline lines merged; v3: math runs (formula placeholders {{mN}}), formula blocks, math table cells
 
 
@@ -2414,13 +2560,19 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
         candidates = _find_tables(page) if _has_ruling(page) else []
         rules, fills, edges = _page_rules(page), _page_fills(page), _box_edges(page)
         drawn = (rules[0] + edges[0], rules[1] + edges[1])
+        ruled: list[list[float]] = []  # read from its own rules: nothing to improve
         for tbl in candidates:
             if not _is_drawn(list(tbl.bbox), drawn, fills):
                 continue
             try:
                 n_rows, n_cols, cells = _normalize_table(tbl, words)
+                plain = _grid_without_bars(list(tbl.bbox), rules)
+                if plain and len(plain[2]) <= len(cells):
+                    n_rows, n_cols, cells = plain
+                    ruled.append(list(tbl.bbox))
                 n_rows, cells = _merge_wrapped_rows(cells, n_rows, rules, words)
                 n_rows, cells = _split_by_partial_rules(cells, n_rows, rules)
+                n_rows, cells = _split_records(cells, n_rows, words, rules)
             except Exception:
                 continue
             if cells and not _is_chart(cells, words):
@@ -2428,6 +2580,8 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
         for n_rows, n_cols, cells in _open_tables(rules, words, raw_blocks):
             box = _union([c["bbox"] for c in cells])
             over = [f for f in found if _overlap(_union([c["bbox"] for c in f[2]]), box) > 0]
+            if any(_overlap(r, box) > 0 for r in ruled):
+                continue
             tall = box[3] - box[1]
             # a grid with its borders is right as it is — but a line or two down a table of
             # thirteen columns are not its columns

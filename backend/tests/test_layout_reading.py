@@ -312,3 +312,73 @@ def test_cells_know_their_font_and_the_line_they_stand_on():
                 [(72, 100 + 27 * r, 472, 100 + 27 * r) for r in range(4)] + [(x, 100, x, 181) for x in (72, 272, 472)])
     cells = [x for x in b if x["type"] == "table"][0]["meta"]["cells"]
     assert len(cells) == 6 and all("Times" in c["font"] and abs(c["base"] - 18) < 0.6 for c in cells)
+
+
+def _ruled(rows: list[list[list[str]]], xs: list[int], y: int = 100, pitch: int = 12) -> tuple[list, list]:
+    """Cells of several lines each, with rules around the rows and down the columns."""
+    items, lines, top = [], [(xs[0], y, xs[-1], y)], y
+    for row in rows:
+        deep = max(len(c) for c in row)
+        for x, cell in zip(xs, row):
+            items += [(x + 6, y + 12 + pitch * i, t) for i, t in enumerate(cell) if t]
+        y += pitch * deep + 6
+        lines.append((xs[0], y, xs[-1], y))
+    return items, lines + [(x, top, x, y) for x in xs]
+
+
+def _rows(blocks: list[dict]) -> list[list[str]]:
+    cells = [x for x in blocks if x["type"] == "table"][0]["meta"]["cells"]
+    out: dict[int, dict[int, str]] = {}
+    for c in cells:
+        out.setdefault(c["row"], {})[c["col"]] = c["text"]
+    return [[r[k] for k in sorted(r)] for _, r in sorted(out.items())]
+
+
+def test_records_without_rules_between_them_are_rows():
+    items, lines = _ruled([[["Tree"], ["Kind"], ["Height"]],
+                           [["Oak by the gate", "Elm at the pond", "Ash"], ["broad leaf", "broad leaf", "broad leaf"], ["12.5", "9.1", "14"]],
+                           [["Pine"], ["needles"], ["17.0"]]], [72, 220, 340, 440])
+    _, b = read(items, lines)
+    assert _rows(b) == [["Tree", "Kind", "Height"], ["Oak by the gate", "broad leaf", "12.5"], ["Elm at the pond", "broad leaf", "9.1"],
+                        ["Ash", "broad leaf", "14"], ["Pine", "needles", "17.0"]]
+    cells = [x for x in b if x["type"] == "table"][0]["meta"]["cells"]
+    assert len({round(c["bbox"][1] + c["base"]) for c in cells if c["row"] in (1, 2, 3)}) == 3  # each on its own line
+
+
+def test_wrapped_text_beside_numbers_stays_one_row():
+    items, lines = _ruled([[["Tree"], ["Seen"], ["Height"]],
+                           [["The old oak that", "stands by the gate"], ["in May", "in June"], ["12.5", "13.0"]],
+                           [["Pine"], ["in July and once", "more in August"], ["17.0"]]], [72, 220, 340, 440])
+    _, b = read(items, lines)
+    assert [r[0] for r in _rows(b)] == ["Tree", "The old oak that stands by the gate", "Pine"]
+
+
+def test_fraction_bars_are_not_rules_of_the_table_around_them():
+    items, lines = [], []
+    tops = [90, 230, 370, 510]
+    for n, y in enumerate(tops[:-1]):
+        items.append((80, y + 20, f"{n + 1}."))
+        items.append((116, y + 20, "First find where the two paths of the garden meet each other."))
+        for k in range(3):
+            base = y + 50 + 28 * k
+            items += [(130, base, "s = "), (152, base - 6, f"{k + 3}"), (152, base + 8, f"{k + 7}"), (170, base, "+"), (184, base - 6, "5"),
+                      (184, base + 8, "12")]
+            lines += [(150, base - 3, 162, base - 3), (182, base - 3, 198, base - 3)]
+    frame = [(72, y, 520, y) for y in tops] + [(x, tops[0], x, tops[-1]) for x in (72, 108, 520)]
+    page = page_with(items, lines + frame)
+    from app.services import extract
+    cells = extract._grid_without_bars([72, 90, 520, 510], extract._page_rules(page))
+    assert cells and cells[:2] == (3, 2) and len(cells[2]) == 6
+    _, b = read(items, lines + frame)
+    said = [x["text"] for x in b if x["type"] in ("paragraph", "list")]
+    assert sum("First find where the two paths of the garden meet each other." in t for t in said) == 3
+    assert not any(x["type"] == "table" for x in b)
+    # a table without fractions is none of its business
+    assert extract._grid_without_bars([72, 90, 520, 510], extract._page_rules(page_with(items, frame))) is None
+
+
+def test_a_formula_is_shown_once():
+    from app.services.structure import _each_formula_once
+    f = lambda ph, kind="formula": {"type": kind, "ph": ph}  # noqa: E731
+    items = [f("{{m1}}\n{{m2}}"), f("{{m2}}"), f("{{m3}}"), f("{{m3}}"), f("so {{m3}} is", "paragraph"), f(None), f("{{m4}}")]
+    assert [x["ph"] for x in _each_formula_once(items)] == ["{{m1}}\n{{m2}}", "{{m3}}", "so {{m3}} is", None, "{{m4}}"]

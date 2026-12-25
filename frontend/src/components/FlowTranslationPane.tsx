@@ -584,7 +584,11 @@ export function FlowTranslationPane({
                       alt={`第 ${n} 页插图`}
                       loading="lazy"
                       draggable={false}
-                      style={{ width: (item.bbox[2] - item.bbox[0]) * 1.25 }}
+                      // (its height is known before it loads: what is being read below it stays put)
+                      style={{
+                        width: (item.bbox[2] - item.bbox[0]) * 1.25,
+                        aspectRatio: `${Math.max(item.bbox[2] - item.bbox[0], 1)} / ${Math.max(item.bbox[3] - item.bbox[1], 1)}`,
+                      }}
                     />
                   </figure>
                 ) : (

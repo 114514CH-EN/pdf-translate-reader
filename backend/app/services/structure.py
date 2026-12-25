@@ -188,6 +188,9 @@ def _broken_off(above: str, below: str, a: list[float], b: list[float], right: f
     return slack > 3 * size and a[2] - a[0] < 0.75 * (right - a[0]) and not word[:1].islower()
 
 
+_PH_ID = re.compile(r"\{\{(m\d+)\}\}")
+
+
 def _back_out(lines: list[str], boxes: list[list[float]], i: int, start: int, size: float) -> bool:
     """"Case B   …" below the set-in lines of "Case A   …": the next entry starts further out."""
     out = boxes[i - 1][0] - boxes[i][0]
@@ -1168,6 +1171,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
         text_items = _merge_paragraphs(text_items, space)
     _mark_centred(text_items, page_width)
     _mark_right(text_items)
+    text_items = _each_formula_once(text_items)
     _formula_crops(text_items)
     # re-apply list level from indent after merge
     if text_items:
@@ -1257,6 +1261,18 @@ def _item_gaps(geo: list[tuple], size: float | None = None) -> list[float] | Non
         geo[i][1][1] - geo[i - 1][1][3] for i in starts[1:])
     gaps = [0.0] + [round(max(0.0, geo[i][1][1] - geo[i - 1][1][3] - normal), 1) for i in starts[1:]]
     return gaps if any(g > 1.0 for g in gaps) else None
+
+
+def _each_formula_once(items: list[dict]) -> list[dict]:
+    """The pieces of a tall formula can lie in several lines of the PDF, each of which stands for
+    the whole: the formula is shown once."""
+    ids = [set(_PH_ID.findall(it.get("ph") or "")) if it["type"] == "formula" else set() for it in items]
+    out = []
+    for i, it in enumerate(items):
+        if ids[i] and any(ids[i] < o or (ids[i] == o and j < i) for j, o in enumerate(ids) if j != i):
+            continue
+        out.append(it)
+    return out
 
 
 def _mark_right(items: list[dict]) -> None:

@@ -184,3 +184,37 @@ def test_exported_table_text_stands_on_the_line_of_the_original():
         assert len(at) == len(want) == 10 and max(abs(a - b) for a, b in zip(at, want)) < 0.6
     finally:
         client.delete(f"/api/documents/{doc_id}")
+
+
+def test_dots_of_a_sequence_in_chinese():
+    assert tw.tidy("因为 {{m1}}，.。。，{{m2}} 是", "zh") == "因为 {{m1}}，……，{{m2}} 是"
+    assert tw.tidy("水桶 1，. . .，水桶 9", "zh").replace(" ", "") == "水桶1，……，水桶9"
+    assert tw.tidy("range(1...9) 和 1.2.3", "zh") == "range(1...9) 和 1.2.3"
+
+
+def test_a_table_cut_by_a_page_break_is_told_what_it_finishes(monkeypatch):
+    def grid(p, y, rows):
+        for i, r in enumerate(rows):
+            for x, t in zip((78, 278), r):
+                p.insert_text((x, y + 18 + 27 * i), t, fontsize=11)
+        for i in range(len(rows) + 1):
+            p.draw_line((72, y + 27 * i), (472, y + 27 * i))
+        for x in (72, 272, 472):
+            p.draw_line((x, y), (x, y + 27 * len(rows)))
+
+    d = fitz.open()
+    grid(d.new_page(), 640, [("Good", "Fair"), ("Every bed is watered.", "The beds are watered but are")])
+    grid(d.new_page(), 60, [("", "only slightly too dry."), ("No weeds.", "Few weeds.")])
+    client = TestClient(app)
+    doc_id = client.post("/api/documents", files={"file": ("beds.pdf", d.tobytes(), "application/pdf")}).json()["doc_id"]
+    asked: list = []
+
+    async def model(cfg, messages, **kw):
+        asked.append(messages[1]["content"])
+        return '{"translations": []}'
+
+    try:
+        run(monkeypatch, doc_id, model)
+        assert "cut by a page break" in asked[0] and "| Every bed is watered. | The beds are watered but are |" in asked[0].split("Blocks to translate")[0]
+    finally:
+        client.delete(f"/api/documents/{doc_id}")

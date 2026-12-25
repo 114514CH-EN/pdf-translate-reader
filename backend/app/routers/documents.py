@@ -753,13 +753,13 @@ def _mend_translations(db, doc_id: int) -> None:
             if join_units(segs, tgts, r["lang"]) == text:
                 tgts = close_sentences([u for _, u in units], segs, tgts, r["lang"])
                 text = join_units(segs, tgts, r["lang"])
-        text = translate_worker.without_notes(text, src, notes)
+        text = translate_worker.tidy(translate_worker.without_notes(text, src, notes), r["lang"])
         if text == r["text"]:
             continue
         db.execute("UPDATE translations SET text=? WHERE id=?", (text, r["id"]))
         for s, new in zip(rows, tgts):
             db.execute("UPDATE sentences SET tgt_text=? WHERE id=?",
-                       (translate_worker.without_notes(new, s["src_text"], notes), s["id"]))
+                       (translate_worker.tidy(translate_worker.without_notes(new, s["src_text"], notes), r["lang"]), s["id"]))
 
 
 def _pieces(cands: list, target: str) -> list | None:

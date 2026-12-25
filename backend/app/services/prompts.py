@@ -23,6 +23,7 @@ def build_translation_messages(
     heading_trail: list[str],
     prev_digests: list[str],
     key_terms: list[dict] | None = None,
+    cut_tables: dict[int, str] | None = None,
 ) -> list[dict]:
     tgt = TARGET_NAMES.get(target_lang, target_lang)
     sys_lines = [
@@ -76,6 +77,13 @@ def build_translation_messages(
         ctx_bits.append("Previous translations (for cohesion; do not re-translate): " + " | ".join(prev_digests))
     if ctx_bits:
         user_parts.append("Context:\n" + "\n".join(ctx_bits))
+
+    for block, row in (cut_tables or {}).items():
+        user_parts.append(
+            f"Block {block} is the rest of a table cut by a page break: the cells of its first row finish the sentences of the "
+            f"row before it, column by column. That row, for your understanding only (translate just what stands in block "
+            f"{block}, worded so that it reads on):\n{row}"
+        )
 
     body = []
     for b in batch:
