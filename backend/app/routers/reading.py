@@ -247,6 +247,6 @@ def get_paper_index(doc_id: int):
                        "level": r["level"], "font_size": r["font_size"], "text": r["text"] or "", "bbox": bbox})
         if r["tr"]:
             tr[r["id"]] = r["tr"]
-    out = paper_index.build(blocks, paper_index.pdf_toc(doc["file_path"]) if doc["file_path"] else [], tr)
+    out = paper_index.build(blocks, paper_index.pdf_toc(doc["file_path"]) if doc["file_path"] else [], tr, sizes)
     out["page_sizes"] = sizes
     return out

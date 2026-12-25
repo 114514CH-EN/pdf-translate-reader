@@ -5569,9 +5569,10 @@ svg.place-band line {
 .ol-row {
   position: relative;
 }
+/* over the page number, not over the title: that one is there to be clicked */
 .ol-explain {
   position: absolute;
-  right: 30px;
+  right: 3px;
   top: 4px;
   padding: 1px 7px;
   border: var(--bw, 1px) solid var(--border);

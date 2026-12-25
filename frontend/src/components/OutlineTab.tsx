@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
 import { usePaperIndex, usePaperIndexStore } from '../stores/paperIndex';
-import { useViewStore } from '../stores/view';
+import { readingSpot, useViewStore } from '../stores/view';
 import { Icon } from './Icon';
+
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', ' ']);
 
 /** Go to a place in the document and outline the block there. */
 export function jumpTo(page: number, y: number, blockId: number | null, pageHeight?: number) {
@@ -46,6 +48,45 @@ export function OutlineTab({ docId }: { docId: string | null }) {
   useEffect(() => {
     if (docId) void load(docId, true);
   }, [docId, load]);
+  useEffect(() => {
+    // a heading was translated again, or its translation edited
+    let timer = 0;
+    const soon = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => docId && void load(docId, true), 700);
+    };
+    window.addEventListener('pdftr:translations-changed', soon);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pdftr:translations-changed', soon);
+    };
+  }, [docId, load]);
+
+  // the section one went to stays marked until one scrolls on: near the end of the document, or
+  // with two headings close together, another one would be nearer the top third
+  const [picked, setPicked] = useState<number | null>(null);
+  const pickedAt = useRef(0);
+  const go = (i: number) => {
+    const o = idx!.outline[i];
+    pickedAt.current = Date.now();
+    setPicked(i);
+    jumpTo(o.page, o.y, o.block_id, h(o.page));
+  };
+  useEffect(() => {
+    if (picked == null) return;
+    const on = (e: Event) => {
+      if (Date.now() - pickedAt.current < 150) return; // the click that picked it
+      if (e.type === 'keydown' && !SCROLL_KEYS.has((e as KeyboardEvent).key)) return;
+      if (e.type === 'pointerdown' && (e.target as Element).closest?.('.sidebar')) return;
+      setPicked(null);
+    };
+    const kinds = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    for (const k of kinds) document.addEventListener(k, on, { capture: true, passive: true });
+    return () => {
+      for (const k of kinds) document.removeEventListener(k, on, { capture: true });
+    };
+  }, [picked]);
+  useEffect(() => setPicked(null), [docId]);
 
   const [byDom, setByDom] = useState<number | null>(null);
   useEffect(() => {
@@ -54,18 +95,33 @@ export function OutlineTab({ docId }: { docId: string | null }) {
     const measure = () => {
       raf = 0;
       const pane = document.querySelector('.pane-right:not([aria-hidden]) .translation-pane');
-      if (!pane || pane.classList.contains('book-view')) return setByDom(null);
-      const line = pane.getBoundingClientRect().top + pane.clientHeight / 3;
+      if (!pane || pane.classList.contains('book-view')) return setByDom(bySpot());
+      // a third of the way down; higher at the very beginning and lower towards the end, where
+      // the last sections could not be scrolled up that far
+      const tall = pane.clientHeight;
+      const rest = pane.scrollHeight - pane.scrollTop - tall;
+      const down = Math.max(Math.min(tall / 3, pane.scrollTop + 90), tall - Math.max(rest, 0));
+      const line = pane.getBoundingClientRect().top + down;
       let found: number | null = null;
-      let seen = false;
+      let first: number | null = null;
       idx.outline.forEach((o, i) => {
         if (o.block_id == null) return;
         const el = pane.querySelector(`[data-block-id="${o.block_id}"]`);
         if (!el) return;
-        seen = true;
+        first ??= i;
         if (el.getBoundingClientRect().top <= line) found = i;
       });
-      setByDom(seen ? found : null);
+      // all of the headings on screen are still to come: one is in the section before them
+      setByDom(found ?? (first == null ? bySpot() : first > 0 ? first - 1 : null));
+    };
+    // without the headings on screen (原文 alone, the book): by how far down the page one is
+    const bySpot = (): number | null => {
+      const at = readingSpot();
+      if (!at) return null;
+      return idx.outline.reduce<number | null>((acc, o, i) => {
+        const down = o.y / (idx.page_sizes?.[String(o.page)]?.[1] || 842);
+        return o.page < at.page || (o.page === at.page && down <= at.frac + 0.2) ? i : acc;
+      }, null);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(measure);
@@ -83,10 +139,8 @@ export function OutlineTab({ docId }: { docId: string | null }) {
   const h = (page: number) => idx?.page_sizes?.[String(page)]?.[1];
   const figs = idx ? Object.values(idx.figs).sort((a, b) => a.page - b.page || a.y - b.y) : [];
   const refs = idx ? Object.values(idx.refs) : [];
-  // the section being read: the last heading at or before the current page …
-  const byPage = idx ? idx.outline.reduce((acc, o, i) => (o.page <= currentPage ? i : acc), -1) : -1;
-  // … or, with its heading on screen, the last one scrolled past the top third of the text
-  const here = byDom ?? byPage;
+  // the section being read: the last heading scrolled past the top third of the text
+  const here = picked ?? byDom ?? -1;
 
   return (
     <div className="ol-tab">
@@ -128,7 +182,8 @@ export function OutlineTab({ docId }: { docId: string | null }) {
                     <button
                       type="button"
                       className={`ol-item lv${o.level} ${i === here ? 'here' : ''}`}
-                      onClick={() => jumpTo(o.page, o.y, o.block_id, h(o.page))}
+                      aria-current={i === here ? 'true' : undefined}
+                      onClick={() => go(i)}
                     >
                       <span className="ol-item-text">
                         {o.title}

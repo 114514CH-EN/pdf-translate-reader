@@ -73,7 +73,7 @@ function writeFlag(key: string, on: boolean) {
   }
 }
 /** Where the reader is: the page at the top of the visible reading pane and how far into it. */
-function readingSpot(): { page: number; frac: number } | null {
+export function readingSpot(): { page: number; frac: number } | null {
   const pane = document.querySelector<HTMLElement>(
     '.pane:not([aria-hidden]) .pdf-pane, .pane:not([aria-hidden]) .translation-pane',
   );

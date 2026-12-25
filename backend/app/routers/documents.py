@@ -740,8 +740,9 @@ def _mend_translations(db, doc_id: int) -> None:
     notes = [dict(r) for r in db.execute(
         f"SELECT tgt_term, note FROM glossary WHERE {FOR_DOC} AND trim(coalesce(note, ''))!=''", (doc_id, doc_id))]
     for r in db.execute(
-        "SELECT t.id, t.block_id, t.lang, t.text, b.text AS src, b.meta_json FROM translations t JOIN blocks b ON b.id=t.block_id"
-        " WHERE b.doc_id=? AND t.edited=0 AND t.lang NOT LIKE '\\_\\_%' ESCAPE '\\' AND b.type NOT IN ('code', 'table')", (doc_id,)
+        "SELECT t.id, t.block_id, t.lang, t.text, b.type, b.text AS src, b.meta_json FROM translations t JOIN blocks b ON b.id=t.block_id"
+        " WHERE b.doc_id=? AND t.edited=0 AND t.lang NOT LIKE '\\_\\_%' ESCAPE '\\' AND b.type NOT IN ('code', 'table')"
+        " AND instr(coalesce(b.meta_json, ''), '\"keep\"')=0", (doc_id,)
     ).fetchall():
         src = json.loads(r["meta_json"] or "{}").get("ph") or r["src"]
         rows = db.execute("SELECT id, src_text, tgt_text, edited FROM sentences WHERE block_id=? ORDER BY idx", (r["block_id"],)).fetchall()
@@ -754,6 +755,8 @@ def _mend_translations(db, doc_id: int) -> None:
                 tgts = close_sentences([u for _, u in units], segs, tgts, r["lang"])
                 text = join_units(segs, tgts, r["lang"])
         text = translate_worker.tidy(translate_worker.without_notes(text, src, notes), r["lang"])
+        if r["type"] == "heading":
+            text = translate_worker.same_dash(text, src)
         if text == r["text"]:
             continue
         db.execute("UPDATE translations SET text=? WHERE id=?", (text, r["id"]))
@@ -1042,6 +1045,10 @@ def upgrade_old_documents(background: bool = False) -> None:
             UPGRADE_PENDING.discard(doc_id)
             UPGRADE["left"] = max(0, UPGRADE["left"] - 1)
         try:
+            _mend_once()
+        except Exception as e:  # noqa: BLE001 — never block startup
+            print(f"[upgrade] mending translations failed: {e}")
+        try:
             migrate_formula_placeholders()
         except Exception as e:
             print(f"[upgrade] placeholder migration failed: {e}")
@@ -1054,6 +1061,20 @@ def upgrade_old_documents(background: bool = False) -> None:
         threading.Thread(target=run, name="upgrade-documents", daemon=True).start()
     else:
         run()
+
+
+MEND_VER = 1  # raise it when _mend_translations learns something new
+
+
+def _mend_once() -> None:
+    """Startup: small repairs of translations made by earlier versions, once for each new kind."""
+    with get_db() as db:
+        row = db.execute("SELECT value_json FROM settings WHERE key='mend_ver'").fetchone()
+        if row and int(json.loads(row["value_json"] or "0")) >= MEND_VER:
+            return
+        for d in db.execute("SELECT id FROM documents").fetchall():
+            _mend_translations(db, d["id"])
+        db.execute("INSERT OR REPLACE INTO settings (key, value_json) VALUES ('mend_ver', ?)", (json.dumps(MEND_VER),))
 
 
 def migrate_formula_placeholders() -> int:

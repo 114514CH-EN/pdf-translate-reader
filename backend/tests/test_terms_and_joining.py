@@ -218,3 +218,35 @@ def test_a_table_cut_by_a_page_break_is_told_what_it_finishes(monkeypatch):
         assert "cut by a page break" in asked[0] and "| Every bed is watered. | The beds are watered but are |" in asked[0].split("Blocks to translate")[0]
     finally:
         client.delete(f"/api/documents/{doc_id}")
+
+
+def test_figures_and_titles_are_called_the_same_everywhere():
+    assert tw.tidy("画出两块花圃（Fig. 2），再看 Figure 3 和 Table 1。", "zh") == "画出两块花圃（图 2），再看图 3 和表 1。"
+    assert tw.tidy("把图存成 Fig 2.png，标题写 Fig. n。", "zh") == "把图存成 Fig 2.png，标题写 Fig. n。"
+    assert tw.tidy("See Fig. 2.", "zh") == "See Fig. 2." and tw.tidy("Voir la Fig. 2 du jardin", "fr") == "Voir la Fig. 2 du jardin"
+    assert tw.same_dash("练习 2：种花", "Exercise 2 – Planting") == "练习 2 – 种花"
+    assert tw.same_dash("练习 2 – 种花", "Exercise 2 – Planting") == "练习 2 – 种花"
+    assert tw.same_dash("注意：先浇水", "Note: water first") == "注意：先浇水" and tw.same_dash("练习 2：种花", "Exercise 2: Planting") == "练习 2：种花"
+
+
+def test_repairs_run_once(doc):  # noqa: F811
+    from app.routers import documents
+
+    def put(text):
+        with get_db() as db:
+            b = db.execute("SELECT id FROM blocks WHERE doc_id=? ORDER BY order_idx LIMIT 1", (doc,)).fetchone()["id"]
+            db.execute("INSERT OR REPLACE INTO translations (block_id, lang, text) VALUES (?, 'zh', ?)", (b, text))
+        return b
+
+    def now(b):
+        with get_db() as db:
+            return db.execute("SELECT text FROM translations WHERE block_id=? AND lang='zh'", (b,)).fetchone()["text"]
+
+    with get_db() as db:
+        db.execute("DELETE FROM settings WHERE key='mend_ver'")
+    b = put("先看一下 Fig. 2。")
+    documents._mend_once()
+    assert now(b) == "先看一下图 2。"
+    put("先看一下 Fig. 2。")
+    documents._mend_once()
+    assert now(b) == "先看一下 Fig. 2。"

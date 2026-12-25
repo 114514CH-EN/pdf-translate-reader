@@ -201,9 +201,24 @@ _DOTS = re.compile(r"(?:[。.]\s*){3,}")
 _SPACED = re.compile(r"([，、])\s*\.\s+\.\s+\.")  # "X1，. . .，Xn" (a list in half-width signs stays as it is)
 
 
+# "Fig. 2" in one batch and "图 2" in the next; a file called "Fig 2.png" keeps its name
+_NUMBERED = re.compile(r"\b(?:(Figs?\.\s?|Fig\s|Figures?\s)|(Tables?\s))(\d+(?:\.\d+)?)(?!\w*\.(?:png|jpe?g|gif|svg|pdf|fig|m|py)\b)")
+_LABEL = re.compile(r"^\s*[A-Za-z]+\s+[\dA-Z]{1,3}\s*([–—-])\s+")
+_LABEL_ZH = re.compile(r"^(\s*[^\s：:–—-]{1,6}\s*[\dA-Z]{1,3})\s*[：:]\s*")
+
+
+def same_dash(title: str, src: str) -> str:
+    """"Part 1 – …" and "Part 2: …" under one another: the title keeps the dash of its source."""
+    m = _LABEL.match(src)
+    return _LABEL_ZH.sub(lambda t: f"{t.group(1)} {m.group(1)} ", title, count=1) if m else title
+
+
 def tidy(text: str, lang: str) -> str:
     """Small things models get wrong however they are asked."""
     if (lang or "").startswith("zh"):
+        if len(_CJK.findall(text)) >= 4:
+            named = _NUMBERED.sub(lambda m: ("图 " if m.group(1) else "表 ") + m.group(3), text)
+            text = text if named == text else re.sub(r"(?<=[\u4e00-\u9fff])[ ]+(?=[图表] \d)", "", named)
         text = _DOTS.sub(lambda m: "……" if "。" in m.group(0) else m.group(0), _SPACED.sub(r"\1……", text))
     return text
 
@@ -645,6 +660,8 @@ async def _translate_batch(
             out[b["id"]] = (repair_placeholders(clean(text, b["src"]), ph), None)
         elif item.get("translation") is not None:
             text = repair_placeholders(clean(item["translation"], b["src"]), ph)
+            if b["type"] == "heading":
+                text = same_dash(text, b["src"])
             pairs = [(b["single_unit"], text.strip())] if b.get("single_unit") else None
             out[b["id"]] = (text, pairs)
     return out

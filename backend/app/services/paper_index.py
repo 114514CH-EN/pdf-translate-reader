@@ -11,6 +11,7 @@ imported paper.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import pymupdf as fitz
 
@@ -165,7 +166,90 @@ def reference_list(blocks: list[dict]) -> list[dict]:
     return body
 
 
-def build(blocks: list[dict], toc: list | None = None, translations: dict | None = None) -> dict:
+_NUMBER = re.compile(r"^\s*(?:(?:chapter|section|part|appendix)\s+)?(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])[.):]?\s+(?=\S)", re.I)
+
+
+def _letters(text: str) -> str:
+    """A title without what a bookmark and the page write differently: spaces, dashes, ligatures."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).lower() if c.isalnum())
+
+
+def _bookmarks(toc: list, blocks: list[dict], translations: dict, page_sizes: dict | None = None) -> list[dict]:
+    """The PDF's own bookmarks, each with the heading it stands for.
+
+    A bookmark is a title and a page. Alone, that leads to the top of the page whichever of its
+    sections was asked for (to nowhere, when one is there already), and has no translation.
+    """
+    pages: dict[int, list[dict]] = {}
+    for b in blocks:
+        if b["type"] in ("heading", "paragraph", "list") and (b["text"] or "").strip():
+            pages.setdefault(b["page_no"], []).append(b)
+
+    def row_of(b: dict) -> list[dict]:
+        """The block and what stands beside it: "Exercise 2" … "[10 points]"."""
+        _, y0, x1, y1 = _bbox(b)
+        beside = [o for o in pages[b["page_no"]] if o is not b and _bbox(o)[0] >= x1 - 2
+                  and min(y1, _bbox(o)[3]) - max(y0, _bbox(o)[1]) > 0.5 * min(y1 - y0, _bbox(o)[3] - _bbox(o)[1])]
+        return [b, *sorted(beside, key=lambda o: _bbox(o)[0])]
+
+    def match(title: str, b: dict) -> tuple[int, list[dict]] | None:
+        """How well a block is this title (0 best), and the blocks that make it up."""
+        want, bare = _letters(title), _letters(_NUMBER.sub("", title))
+        heading = 0 if b["type"] == "heading" else 1
+        text = b["text"].replace("\n", " ")
+        said = {_letters(text), _letters(_NUMBER.sub("", text))}
+        if want in said or bare in said:
+            return heading, [b]
+        row = row_of(b)
+        for n in range(2, len(row) + 1):
+            if _letters(" ".join(o["text"] for o in row[:n])) == want:
+                return heading, row[:n]
+        # a title that runs into its text, or is longer in one of the two places
+        first = _letters(b["text"].split("\n")[0])
+        if len(want) >= 6 and any(s.startswith((want, bare)) for s in said if len(bare) >= 6):
+            return 2 + heading, [b]
+        if len(first) >= 6 and want.startswith(first) and len(first) >= 0.5 * len(want):
+            return 4 + heading, [b]
+        return None
+
+    out: list[dict] = []
+    used: set[int] = set()
+    for entry in toc:
+        level, title, page = entry[0], " ".join(str(entry[1]).split()), entry[2]
+        if not page or page < 1 or not title:
+            continue
+        hint = entry[3] if len(entry) > 3 else None
+        best = None
+        for near in (page, page + 1, page - 1):  # (a bookmark set just above a page break)
+            for b in pages.get(near, []):
+                m = match(title, b) if b["id"] not in used else None
+                if m and (best is None or m[0] < best[0]):
+                    best = (m[0], m[1])
+            if best:
+                break
+        item = {"title": title, "title_zh": "", "level": max(1, int(level)), "page": int(page), "block_id": None, "y": None, "hint": hint}
+        if best:
+            rank, parts = best
+            used.add(parts[0]["id"])
+            item.update(page=parts[0]["page_no"], block_id=parts[0]["id"], y=_bbox(parts[0])[1])
+            if rank < 2 or rank >= 4:  # (not a title that runs into its text: that is translated with it)
+                item["title_zh"] = " ".join((translations.get(o["id"]) or "").strip() for o in parts).strip()
+        out.append(item)
+
+    # a bookmark without its heading on the page (set as a picture, say) says itself how far down
+    # it is — measured from the top or from the bottom, which the headings that were found tell
+    height = {n: (page_sizes or {}).get(n, [0, 842])[1] or 842 for n in {o["page"] for o in out}}
+    known = [o for o in out if o["y"] is not None and o["hint"] is not None]
+    flipped = sum(abs(height[o["page"]] - o["hint"] - o["y"]) for o in known) < sum(abs(o["hint"] - o["y"]) for o in known)
+    for o in out:
+        hint = o.pop("hint")
+        if o["y"] is None:
+            at = (height[o["page"]] - hint if flipped else hint) if hint is not None and known else 0
+            o["y"] = at if 0 <= at <= height[o["page"]] else 0
+    return out
+
+
+def build(blocks: list[dict], toc: list | None = None, translations: dict | None = None, page_sizes: dict | None = None) -> dict:
     """blocks: id, page_no, order_idx, type, level, text, bbox (a list) — in reading order."""
     translations = translations or {}
     blocks = sorted(blocks, key=lambda b: (b["page_no"], b["order_idx"]))
@@ -215,9 +299,7 @@ def build(blocks: list[dict], toc: list | None = None, translations: dict | None
     # ---- outline
     outline = []
     if toc:
-        for level, title, page, *_ in toc:
-            if page and page > 0 and str(title).strip():
-                outline.append({"title": str(title).strip(), "level": int(level), "page": int(page), "block_id": None, "y": 0})
+        outline = _bookmarks(toc, blocks, translations, page_sizes)
     else:
         heads = []
         for b in blocks:
@@ -281,8 +363,13 @@ def _figure_area(caption: dict, page_blocks: list[dict], kind: str) -> list[floa
 
 
 def pdf_toc(path: str) -> list:
+    """The bookmarks of a PDF: [level, title, page, how far down the page (or None)]."""
     try:
         with fitz.open(path) as d:
-            return d.get_toc(simple=True)
+            out = []
+            for level, title, page, *more in d.get_toc(simple=False):
+                to = more[0].get("to") if more and isinstance(more[0], dict) else None
+                out.append([level, title, page, float(to.y) if to is not None and hasattr(to, "y") else None])
+            return out
     except Exception:
         return []
