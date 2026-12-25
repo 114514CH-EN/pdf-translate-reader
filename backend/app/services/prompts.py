@@ -22,6 +22,7 @@ def build_translation_messages(
     summary: str | None,
     heading_trail: list[str],
     prev_digests: list[str],
+    key_terms: list[dict] | None = None,
 ) -> list[dict]:
     tgt = TARGET_NAMES.get(target_lang, target_lang)
     sys_lines = [
@@ -53,11 +54,18 @@ def build_translation_messages(
     user_parts: list[str] = []
     if glossary_terms:
         gl = "\n".join(
-            f"- {t['src_term']} = {t['tgt_term']}" + (f" ({t['note']})" if t.get("note") else "")
+            f"- {t['src_term']} = {t['tgt_term']}" + (f"   [about the term: {t['note']}]" if t.get("note") else "")
             for t in glossary_terms
         )
         user_parts.append(
-            "Glossary (binding — MUST use these translations consistently):\n" + gl
+            "Glossary (binding — MUST use these translations consistently"
+            + ("; what stands in [about the term: …] is for you only and never goes into a translation"
+               if any(t.get("note") for t in glossary_terms) else "") + "):\n" + gl
+        )
+    if key_terms:
+        user_parts.append(
+            "Terms that keep coming back in this document (translate each of them the same way every time):\n"
+            + "\n".join(f"- {t['src']} = {t['tgt']}" for t in key_terms)
         )
     ctx_bits = []
     if summary:

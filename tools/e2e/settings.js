@@ -126,8 +126,10 @@ const [B = 'http://127.0.0.1:8780', DOC = '8', SHOTS = ''] = process.argv.slice(
     // ------------------------------------------------ nothing happens behind a window, or on the home page
     const calls = []; p.on('request', (r) => { if (/\/api\/translate/.test(r.url())) calls.push(r.url()); });
     await p.reload(); await p.waitForTimeout(1800); await gear(p); await p.locator('.set-window').waitFor();
+    const was = await p.locator('.page-input').inputValue();
     await p.keyboard.press('t'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(400);
-    check('keys do not reach the page behind', calls.length === 0 && (await p.locator('.page-input').inputValue()) === '1', calls);
+    const is = await p.locator('.page-input').inputValue();
+    check('keys do not reach the page behind', calls.length === 0 && is === was, { calls, was, is });
     await p.keyboard.press('Escape'); await p.waitForTimeout(200); check('Esc closes the settings', (await p.locator('.set-window').count()) === 0);
     await p.locator('.home-tab').click(); await p.waitForTimeout(700); await p.keyboard.press('t'); await p.keyboard.press('m'); await p.waitForTimeout(300);
     check('the home page has no reading keys', calls.length === 0 && (await p.evaluate(() => localStorage.getItem('pdftr.mode'))) !== 'flow');

@@ -5,6 +5,7 @@ import { useDocStore } from '../stores/doc';
 import { useLibraryStore } from '../stores/library';
 import { useReviewStore } from '../stores/review';
 import { useSettingsStore } from '../stores/settings';
+import { jobRuns, useTranslationStore } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import { NewTabButton } from './AddMenu';
 import { Icon } from './Icon';
@@ -18,6 +19,8 @@ import { ThemeMenu } from './ThemeMenu';
  */
 export function DocumentTabs() {
   const documents = useDocStore((s) => s.documents);
+  const job = useTranslationStore((s) => s.job);
+  const elsewhere = useTranslationStore((s) => s.elsewhere);
   const openIds = useDocStore((s) => s.openIds);
   const activeId = useDocStore((s) => s.activeId);
   const setActive = useDocStore((s) => s.setActive);
@@ -71,6 +74,8 @@ export function DocumentTabs() {
       <div className="doc-tabs-scroll" role="tablist">
         {tabs.map((doc) => {
           const id = String(doc.id);
+          // (the document on the screen has its own bar)
+          const work = id !== String(activeId) ? elsewhere[id] : homeOpen && jobRuns(job) ? job : null;
           return (
             <div
               key={id}
@@ -116,8 +121,13 @@ export function DocumentTabs() {
               onAuxClick={(e) => {
                 if (e.button === 1) closeDocument(id); // middle-click closes, like a browser
               }}
-              title={doc.title}
+              title={work && work.total > 0 ? `${doc.title}\n正在处理：${work.done}/${work.total}` : doc.title}
             >
+              {work && (
+                <i className="doc-tab-work" aria-hidden="true">
+                  <i style={{ width: `${work.total > 0 ? Math.max(4, Math.round((work.done / work.total) * 100)) : 4}%` }} />
+                </i>
+              )}
               <span className="doc-tab-title">{doc.title}</span>
               <button
                 type="button"

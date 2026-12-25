@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.25-1';
+const EXPECTED_BACKEND = '2026.12.25-2';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -25,10 +25,12 @@ import { turnPage } from './lib/turn';
 import { JobsProgressBanner } from './components/JobsProgressBanner';
 import { MissingBanner } from './components/MissingBanner';
 import { ScanBanner } from './components/ScanBanner';
+import { usePaperIndexStore } from './stores/paperIndex';
 import { useScanStore } from './stores/scan';
 import { UploadDropZone } from './components/UploadDropZone';
 import { useSyncScroll } from './hooks/useSyncScroll';
 import { useJobEvents } from './hooks/useJobEvents';
+import { useJobsElsewhere } from './hooks/useJobsElsewhere';
 import { useChatStore } from './stores/chat';
 import { useDocStore } from './stores/doc';
 import { pagedKind, useViewStore, type SettingsTab } from './stores/view';
@@ -391,6 +393,8 @@ export default function App() {
   // sync scroll between panes in both modes
   useSyncScroll(leftRef, rightRef, !!activeId, showSrcEdited);
 
+  useJobsElsewhere();
+
   // job SSE: on done, refresh current page blocks
   const lastProgressRefresh = useRef(0);
   const refreshLoaded = () => {
@@ -420,6 +424,8 @@ export default function App() {
           .map((pg) => pg.pageNo);
         const { currentPage: p } = useViewStore.getState();
         for (const n of loaded.length ? loaded : [p]) void refreshPage(id, n);
+        // the outline has the headings in both languages now
+        void usePaperIndexStore.getState().load(id, true);
       }
     },
   });

@@ -99,6 +99,10 @@ export interface TableCell {
   /** where the source text sits inside the cell: [left, top, right] gaps in pt */
   inset?: [number, number, number?];
   align?: 'center' | 'right';
+  /** dominant font of the source text */
+  font?: string;
+  /** the line the (first line of the) source text stands on, from the top of the cell in pt */
+  base?: number;
 }
 
 /** A formula run on the original page; {{id}} placeholders in text refer to it. */
@@ -234,6 +238,7 @@ export interface PageBlocks {
 
 export interface JobInfo {
   id: string;
+  doc_id?: string | number | null;
   kind: string;
   status: string; // pending | running | done | failed | cancelled
   total: number;

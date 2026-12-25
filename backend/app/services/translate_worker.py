@@ -9,10 +9,10 @@ import re
 from typing import Any
 
 from ..db import get_db
-from . import carry, code_blocks, prompts
+from . import carry, code_blocks, key_terms, prompts
 from .glossary_scope import FOR_DOC, RANK
 from .llm_client import ModelReplyError, chat_completion, explain_error, is_hopeless
-from .sentence_split import join_units, sentence_units
+from .sentence_split import close_sentences, join_units, sentence_units
 from .settings_store import load_settings
 
 MAX_SENT_UNITS = 25  # blocks with more sentences are translated as a whole
@@ -207,6 +207,15 @@ def tidy(text: str, lang: str) -> str:
     return text
 
 
+def without_notes(text: str, src: str, terms: list[dict]) -> str:
+    """"学习成果（实验目标）": the note of a glossary entry is no part of the translation."""
+    for t in terms:
+        note, tgt = (t.get("note") or "").strip(), (t.get("tgt_term") or "").strip()
+        if note and tgt and note in text and note not in src:
+            text = re.sub(re.escape(tgt) + r"\s*[（(]\s*" + re.escape(note) + r"\s*[)）]", lambda _m: tgt, text)
+    return text
+
+
 def repair_placeholders(text: str, expected: list[str]) -> str:
     """Drop invented formula placeholders and re-append any the model dropped."""
     if not expected and "{{m" not in text:
@@ -381,6 +390,9 @@ async def run_translate_job(job_id: int, doc_id: int, params: dict) -> None:
     if cur:
         batches.append(cur)
 
+    if scope == "doc" and len(batches) > 1:
+        await _settle_terms(doc_id, doc, blocks, todo, target_lang, cfg, bool(params.get("force")))
+
     failed_ids: list[int] = []
     last_error: str | None = None
     # waves of up to 3 concurrent batches (SEM): fast, while later waves still see
@@ -425,6 +437,40 @@ async def run_translate_job(job_id: int, doc_id: int, params: dict) -> None:
     _job_update(job_id, status=status, error=(last_error if failed_ids else None))
 
 
+async def _settle_terms(doc_id: int, doc, blocks: list[dict], todo: list[dict], lang: str, cfg: dict, again: bool) -> None:
+    """Before a document is translated: how the terms that keep coming back are to be called.
+    Not for one that is mostly translated — it has its words already."""
+    with get_db() as db:
+        raw = db.execute("SELECT terms_json FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if not again and raw and key_terms.loads(raw["terms_json"], lang) is not None:
+            return
+    if len(todo) < 0.7 * len(blocks):
+        return
+    texts = [b["src"] for b in blocks if b["type"] != "code"]
+    known = _glossary_for_batch(doc_id, "\n".join(texts))
+    phrases = key_terms.candidates(texts, {t["src_term"].lower() for t in known})
+    if not phrases:
+        return
+    try:
+        async with SEM:
+            content = await chat_completion(cfg, key_terms.messages(
+                phrases, target_lang=lang, title=doc["title"], domain=doc["domain_guess"], summary=doc["summary_md"],
+                glossary=known), json_mode=False, temperature=0.1)
+        terms = key_terms.parse(content, phrases)
+    except Exception:  # noqa: BLE001 — a help, not a condition; a wrong key shows with the first batch
+        return
+    if terms:
+        with get_db() as db:
+            db.execute("UPDATE documents SET terms_json=? WHERE id=?", (key_terms.dumps(terms, lang), doc_id))
+
+
+def _key_terms_for(doc_id: int, lang: str, text: str, glossary: list[dict]) -> list[dict]:
+    with get_db() as db:
+        row = db.execute("SELECT terms_json FROM documents WHERE id=?", (doc_id,)).fetchone()
+    terms = key_terms.loads(row["terms_json"], lang) if row else None
+    return key_terms.in_text(terms or [], text, {t["src_term"].lower() for t in glossary})[:30]
+
+
 def _store_batch(job_id, batch, results, failed_ids, done_count, target_lang, model, glossary_rev) -> int:
     for b in batch:
         if b["id"] in results:
@@ -465,6 +511,7 @@ async def _translate_batch(
         summary=doc["summary_md"],
         heading_trail=trail,
         prev_digests=digests,
+        key_terms=_key_terms_for(doc_id, target_lang, texts, terms),
     )
     ids = [b["id"] for b in batch]
     async with SEM:
@@ -534,6 +581,9 @@ async def _translate_batch(
         except Exception:
             pass  # keep the first answer (placeholders are then repaired below)
 
+    def clean(text: str, src: str) -> str:
+        return without_notes(tidy(text, target_lang), src, terms)
+
     out: dict[int, tuple[str, list[tuple[str, str]] | None]] = {}
     left_out = [b for b in batch if not parsed.get(b["id"])]
     if left_out and depth < 2:
@@ -556,13 +606,14 @@ async def _translate_batch(
                 out[b["id"]] = (code_blocks.rebuild(b["text"], b["meta"], [str(x) for x in sents]), None)
             continue
         if sents and units and len(sents) == len(units):
-            sents = [repair_placeholders(tidy(_same_number(u, x), target_lang), PH_RE.findall(u)) for x, u in zip(sents, units)]
+            sents = [repair_placeholders(clean(_same_number(u, x), u), PH_RE.findall(u)) for x, u in zip(sents, units)]
+            sents = close_sentences(units, b["segs"], sents, target_lang)
             out[b["id"]] = (join_units(b["segs"], sents, target_lang), list(zip(units, sents)))
         elif sents:  # count mismatch: keep the text, drop the alignment
             text = item.get("translation") or join_units([0] * len(sents), sents, target_lang)
-            out[b["id"]] = (repair_placeholders(tidy(text, target_lang), ph), None)
+            out[b["id"]] = (repair_placeholders(clean(text, b["src"]), ph), None)
         elif item.get("translation") is not None:
-            text = repair_placeholders(tidy(item["translation"], target_lang), ph)
+            text = repair_placeholders(clean(item["translation"], b["src"]), ph)
             pairs = [(b["single_unit"], text.strip())] if b.get("single_unit") else None
             out[b["id"]] = (text, pairs)
     return out
@@ -661,9 +712,29 @@ async def _run_guarded(job_id: int, doc_id: int, params: dict) -> None:
             pass
 
 
+def running_jobs(doc_id: int | None = None) -> list[dict]:
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM jobs WHERE status IN ('pending','running')" + (" AND doc_id=?" if doc_id else "") + " ORDER BY id",
+            (doc_id,) if doc_id else ()).fetchall()
+    return [dict(r) for r in rows]
+
+
+_starting = threading.Lock()
+
+
 def start_translate_job(doc_id: int, params: dict) -> int:
     blocks = select_blocks(doc_id, params.get("scope", "doc"), params.get("page_no"), params.get("block_ids"))
-    job_id = create_job(doc_id, "translate", len(blocks), params)
+    with _starting:
+        if params.get("scope", "doc") == "doc":
+            # the whole document is being translated already: once is enough (and paid for once)
+            for j in running_jobs(doc_id):
+                mine = json.loads(j["params_json"] or "{}")
+                if j["kind"] == "translate" and mine.get("scope", "doc") == "doc" and bool(mine.get("force")) >= bool(params.get("force")) \
+                        and mine.get("target_lang") == params.get("target_lang") \
+                        and bool(mine.get("only_missing")) <= bool(params.get("only_missing")):
+                    return j["id"]
+        job_id = create_job(doc_id, "translate", len(blocks), params)
     try:
         loop = asyncio.get_running_loop()
         loop.create_task(_run_guarded(job_id, doc_id, params))

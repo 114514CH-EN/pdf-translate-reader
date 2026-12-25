@@ -303,6 +303,11 @@ export const api = {
     return request<JobInfo>(`/jobs/${encodeURIComponent(jobId)}`);
   },
 
+  /** what is being worked on, in any document */
+  activeJobs(): Promise<JobInfo[]> {
+    return request<JobInfo[]>('/jobs');
+  },
+
   cancelJob(jobId: string): Promise<void> {
     return request<void>(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
   },

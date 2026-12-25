@@ -279,7 +279,7 @@ def start_polish(doc_id: int):
 
 
 def _job_payload(job: dict) -> dict:
-    payload = {k: job.get(k) for k in ("id", "kind", "status", "total", "done", "failed", "error")}
+    payload = {k: job.get(k) for k in ("id", "doc_id", "kind", "status", "total", "done", "failed", "error")}
     try:
         payload["result"] = json.loads(job.get("result_json") or "{}")
     except Exception:
@@ -289,6 +289,12 @@ def _job_payload(job: dict) -> dict:
     except Exception:
         payload["params"] = {}
     return payload
+
+
+@router.get("/api/jobs")
+def active_jobs():
+    """What is being worked on, in any document: a job goes on when its document is left."""
+    return [_job_payload(j) for j in translate_worker.running_jobs()]
 
 
 @router.get("/api/jobs/{job_id}")

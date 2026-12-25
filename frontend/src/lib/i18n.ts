@@ -40,6 +40,12 @@ const VIEW: Record<string, string> = { 整页预览: 'Page view', 逐句对照: 
 const SIDE: Record<string, string> = { 原文: 'Original', 译文: 'Translation' };
 
 const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // a job in a document that is not on the screen
+  [/^「([\s\S]*)」翻译好了$/, (m) => `“${m[1]}” is translated`],
+  [/^「([\s\S]*)」翻译完了，有 (\d+) 段没有成功$/, (m) => `“${m[1]}” is translated, except for ${m[2]} passage(s)`],
+  [/^「([\s\S]*)」的任务完成了$/, (m) => `“${m[1]}”: done`],
+  [/^「([\s\S]*)」没有翻译成：([\s\S]*)$/, (m) => `“${m[1]}” could not be translated: ${EN[m[2]] ?? m[2]}`],
+  [/^([\s\S]*)\n正在处理：(\d+\/\d+)$/, (m) => `${m[1]}\nIn progress: ${m[2]}`],
   // Word import (before the general 打开 … rule)
   [/^这个文件不是有效的 (\.\w+) 文档：.*$/, (m) => `This is not a valid ${m[1]} document: it may be damaged, or have the wrong extension`],
   [/^已用 (.+) 把 Word 文档转成 PDF$/, (m) => `Converted the Word document to PDF with ${m[1]}`],

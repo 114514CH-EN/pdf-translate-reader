@@ -67,6 +67,8 @@ def init_db() -> None:
             db.execute("ALTER TABLE documents ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL")
             db.execute("ALTER TABLE documents ADD COLUMN week INTEGER")
             db.execute("ALTER TABLE documents ADD COLUMN file_hash TEXT")
+        if "terms_json" not in cols:  # how the terms that keep coming back are translated (key_terms)
+            db.execute("ALTER TABLE documents ADD COLUMN terms_json TEXT")
         gcols = {r["name"] for r in db.execute("PRAGMA table_info(glossary)").fetchall()}
         if "course_id" not in gcols:
             db.execute("ALTER TABLE glossary ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL")

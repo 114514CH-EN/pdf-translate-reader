@@ -55,7 +55,7 @@ def split_sentences(text: str) -> list[str]:
                     buf = ""
                 elif nxt.isspace() or nxt in '"”’\')':
                     # check abbreviation / decimal / single capital
-                    prev_word = re.split(r"[\s(]", buf[:-1])[-1] if buf[:-1] else ""
+                    prev_word = re.split(r"[\s(]", buf[:-1].rstrip())[-1]  # ("Fig . 4", as some type it)
                     is_decimal = i > 0 and para[i - 1].isdigit() and i + 1 < n and para[i + 1].isdigit()
                     is_abbrev = prev_word.lower().strip(".,") in _ABBREV or re.fullmatch(r"[A-Za-z]", prev_word or "")
                     is_initial = bool(re.fullmatch(r"[A-Z]", prev_word or ""))
@@ -120,6 +120,26 @@ def sentence_units(text: str) -> list[tuple[int, str]]:
     for si, seg in enumerate(_segments(text or "")):
         for sent in split_sentences(seg):
             out.append((si, sent))
+    return out
+
+
+_OPEN_END = re.compile(r"[^\s。．.!?！？…：:；;，,、\-–—]$")
+_CLOSERS = re.compile(r"[)）\]】」』”’\"'》]+$")
+
+
+def close_sentences(units: list[str], segment_ids: list[int], sentences: list[str], target_lang: str) -> list[str]:
+    """A sentence that is followed by another one ends in a full stop, like its source.
+
+    "Pressure. Read the gauge …": the model takes the first for a title and leaves the stop
+    out; put together, the two then read as one ("压力读取压力表……")."""
+    stop = "。" if target_lang.startswith(("zh", "ja")) else "."
+    out = list(sentences)
+    for i in range(len(out) - 1):
+        if segment_ids[i + 1] != segment_ids[i] or re.match(r"[\da-z,;.)]", units[i + 1].strip()) or not re.search(r"[.!?。！？][)）\]”’\"']*$", units[i].strip()):
+            continue
+        text = out[i].rstrip()
+        if text and _OPEN_END.search(_CLOSERS.sub("", text) or "."):
+            out[i] = text + stop
     return out
 
 

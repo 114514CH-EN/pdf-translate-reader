@@ -188,6 +188,23 @@ def _broken_off(above: str, below: str, a: list[float], b: list[float], right: f
     return slack > 3 * size and a[2] - a[0] < 0.75 * (right - a[0]) and not word[:1].islower()
 
 
+def _back_out(lines: list[str], boxes: list[list[float]], i: int, start: int, size: float) -> bool:
+    """"Case B   …" below the set-in lines of "Case A   …": the next entry starts further out."""
+    out = boxes[i - 1][0] - boxes[i][0]
+    if out < 2.5 * size or _runs_on(lines[i - 1], lines[i]):
+        return False
+    inner = i - start >= 2 and abs(boxes[i - 2][0] - boxes[i - 1][0]) < 2  # (one line set in may be the first of a paragraph)
+    return inner and (bool(_ENDS.search(lines[i - 1])) or lines[i].lstrip()[:1].isupper())
+
+
+def _same_sentence(above: list[float], text: str, below: list[float], more: str, size: float, right: float) -> bool:
+    """The line below only goes on because the one above was full."""
+    if _ENDS.search(text) or abs(above[0] - below[0]) > 2 or below[1] - above[3] > 0.6 * size or not more.split():
+        return False
+    word = (below[2] - below[0]) * len(more.split()[0]) / max(len(more), 1)
+    return above[2] + 0.25 * size + word > right - 0.5 * size
+
+
 def _baseline(spans: list[dict], bbox: list[float]) -> float:
     text = [sp for sp in spans if (sp.get("text") or "").strip() and not sp.get("m") and sp.get("origin")]
     if not text:
@@ -217,6 +234,9 @@ def _split_paragraphs(run: tuple[list, list, list, list], space: _LineSpace,
     for i in range(1, len(lines)):
         if marked[i]:
             continue  # the next item of a list
+        if not any(marked) and not centred and _back_out(lines, boxes, i, cuts[-1], size):
+            cuts.append(i)
+            continue
         if any(marked[cuts[-1]:i]) and boxes[i][0] > left + 0.5 * size:
             continue  # a further paragraph inside a list item keeps its place under the item
         if space.new_paragraph(size, lines[i - 1], lines[i], geo[i - 1], geo[i]):
@@ -239,6 +259,11 @@ def _split_paragraphs(run: tuple[list, list, list, list], space: _LineSpace,
     return [(lines[a:b], spans[a:b], boxes[a:b], phs[a:b]) for a, b in zip(cuts, ends)]
 
 
+def _gap_at(it: dict, x: float) -> bool:
+    """Does the text of an entry start at x, behind its label?"""
+    return any(abs(at - x) < 3 for at in it.get("starts") or [])
+
+
 def _merge_paragraphs(items: list[dict], space: _LineSpace | None = None) -> list[dict]:
     """Merge vertically adjacent text blocks that are one paragraph: the PDF breaks it where a
     line holds a formula, and wrapped headings and labels line by line."""
@@ -252,6 +277,13 @@ def _merge_paragraphs(items: list[dict], space: _LineSpace | None = None) -> lis
             cur = nxt
             continue
         same_col = abs(cur["bbox"][0] - nxt["bbox"][0]) < 4
+        if not same_col and cur.get("geo") and nxt.get("geo") and not cur.get("list_marker") and not nxt.get("list_marker"):
+            # "Case A   runs from … Mark the / turning point": the text of an entry is set in
+            set_in = nxt["bbox"][0] - cur["bbox"][0]
+            size = cur["style"]["size"] or 10
+            a, b = cur["geo"][-1], nxt["geo"][0]
+            same_col = (2.5 * size <= set_in <= 12 * size and cur["type"] == "paragraph" and _runs_on(a[0], b[0])
+                        and a[1][2] > nxt["bbox"][0] + 8 * size and _gap_at(cur, nxt["bbox"][0]))
         gap = nxt["bbox"][1] - cur["bbox"][3]
         lh = max(cur.get("line_height", 12), 1.0)
         same_style = (
@@ -319,8 +351,9 @@ def _mark_centred(items: list[dict], page_width: float = 0.0) -> None:
     if width < 120:
         return
     mid = (x0 + x1) / 2
+    edges = [g[1][0] for it in body for g in it.get("geo") or []]
     for it in body:
-        if it["style"].get("align") or it.get("list_marker"):
+        if it["style"].get("align") or it.get("list_marker") or it.get("hang"):
             continue
         boxes = [g[1] for g in it.get("geo") or []] or [it["bbox"]]
         centres = [(b[0] + b[2]) / 2 for b in boxes]
@@ -338,6 +371,8 @@ def _mark_centred(items: list[dict], page_width: float = 0.0) -> None:
             )
             centred = (
                 near
+                # (it starts where other lines start: set in with them, and as wide by chance)
+                and sum(abs(e - b[0]) < 1 for e in edges) <= 2
                 and b[0] - x0 > 0.1 * width
                 and (x1 - b[2] > 0.1 * width or abs(centres[0] - page_width / 2) < 4)
             )
@@ -976,6 +1011,8 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
     tangled = set(page_payload.get("tangled") or [])
     space = _LineSpace()
     parts_of: list[tuple[dict, list]] = []
+    text_right = max((ln["bbox"][2] for rb in raw_blocks if not rb.get("turned") for ln in rb["lines"]
+                      if ln.get("bbox") and len(ln["spans"]) and not _is_code_line(ln["spans"])), default=page_width)
     text_items += [_turned_item(g) for g in _turned_groups([rb for rb in raw_blocks if rb.get("turned")])]
     for rb in _split_tab_segments([rb for rb in raw_blocks if not rb.get("turned")]):
         if any(_bbox_in(rb["bbox"], tz) for tz in table_zones):
@@ -998,7 +1035,10 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
         # lines) from the text around them
         groups: list[tuple[str, list[int]]] = []
         for i, ph in enumerate(ph_lines):
-            if _is_code_line(span_lists[i]):
+            if _is_code_line(span_lists[i]) and not (
+                    groups and groups[-1][0] == "text" and not (i + 1 < len(lines) and _is_code_line(span_lists[i + 1]))
+                    and _same_sentence(line_bboxes[i - 1], lines[i - 1], line_bboxes[i], lines[i],
+                                       _span_style(span_lists[i])["size"] or 10, text_right)):
                 kind = "code"
             elif _is_formula_line(ph) and ("{{m" in ph or (groups and groups[-1][0] == "formula")):
                 kind = "formula"
@@ -1075,6 +1115,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
                     # pictures of its formulas would show the words around them: all of it from the page
                     "keep": "tangled" if any(m["id"] in tangled for m in math) else None,
                     "hang": _hang_indent(run_spans[0], bbox[0]),
+                    "starts": [sp["bbox"][0] for ln in run_spans for sp in ln if sp.get("bbox") and (sp.get("text") or "").strip()],
                     "geo": [(t, list(bb), _line_marker(t, sp) is not None, _baseline(sp, bb))
                             for t, bb, sp in zip(run_lines, run_bboxes, run_spans)],
                 }
@@ -1126,6 +1167,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
     if not page_payload.get("scan"):  # (what was read from a picture comes in paragraphs already)
         text_items = _merge_paragraphs(text_items, space)
     _mark_centred(text_items, page_width)
+    _mark_right(text_items)
     _formula_crops(text_items)
     # re-apply list level from indent after merge
     if text_items:
@@ -1215,6 +1257,26 @@ def _item_gaps(geo: list[tuple], size: float | None = None) -> list[float] | Non
         geo[i][1][1] - geo[i - 1][1][3] for i in starts[1:])
     gaps = [0.0] + [round(max(0.0, geo[i][1][1] - geo[i - 1][1][3] - normal), 1) for i in starts[1:]]
     return gaps if any(g > 1.0 for g in gaps) else None
+
+
+def _mark_right(items: list[dict]) -> None:
+    """"Exercise 2        [10 points]": what ends a line at the right margin ends there in the
+    translation as well, however short it gets."""
+    body = [it for it in items if it["type"] in ("paragraph", "heading", "list")]
+    if len(body) < 2:
+        return
+    right = max(it["bbox"][2] for it in body)
+    left = min(it["bbox"][0] for it in body)
+    for it in body:
+        x0, y0, x1, y1 = it["bbox"]
+        size = it["style"].get("size") or 10
+        if it["type"] == "list" or it["style"].get("align") or len(it.get("geo") or [1]) > 1 \
+                or x0 < left + 0.6 * (right - left) or x1 < right - 1.2 * size:
+            continue
+        if any(o is not it and abs((o["style"].get("size") or 10) - size) < 0.6
+               and o["bbox"][2] < x0 - size and o["bbox"][0] < left + 0.3 * (right - left)
+               and min(y1, o["bbox"][3]) - max(y0, o["bbox"][1]) > 0.6 * (y1 - y0) for o in body):
+            it["style"] = {**it["style"], "align": "right"}
 
 
 _LETTER = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")

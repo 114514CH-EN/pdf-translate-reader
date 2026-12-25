@@ -22,6 +22,8 @@ interface TranslationState {
   pages: Record<number, PageData>;
   /** running job (translate / extract-terms) */
   job: JobInfo | null;
+  /** running jobs of the documents that are not on the screen (document id → job) */
+  elsewhere: Record<string, JobInfo>;
   /** block ids that failed in the last completed job */
   failedBlockIds: string[];
   busy: boolean;
@@ -57,9 +59,15 @@ function errMsg(e: unknown): string {
  */
 const gone = (docId: string) => String(useDocStore.getState().activeId) !== String(docId);
 
+/** a job was started for a document that is not on the screen (any more) */
+export const JOBS_CHANGED = 'pdftr:jobs-changed';
+
+export const jobRuns = (job: JobInfo | null | undefined): boolean => job?.status === 'running' || job?.status === 'pending';
+
 export const useTranslationStore = create<TranslationState>((set, get) => ({
   pages: {},
   job: null,
+  elsewhere: {},
   failedBlockIds: [],
   busy: false,
 
@@ -242,7 +250,16 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  setJob: (job) => set({ job }),
+  setJob(job) {
+    // the reader went to another document while this one's job was being started: it is
+    // followed from there (see useJobsElsewhere)
+    const doc = job?.doc_id ?? job?.params?.doc_id;
+    if (doc != null && String(doc) !== String(useDocStore.getState().activeId)) {
+      window.dispatchEvent(new Event(JOBS_CHANGED));
+      return;
+    }
+    set({ job });
+  },
 
   patchJob(patch) {
     const { job } = get();

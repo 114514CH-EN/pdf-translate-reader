@@ -20,7 +20,8 @@ from ..services.courses import guess_week
 from ..services.extract import EXTRACT_VER, extract_page, restore_placeholders
 from ..services.page_store import insert_blocks, mark_references
 from ..services.prompts import TARGET_NAMES
-from ..services.sentence_split import join_units, sentence_units
+from ..services.glossary_scope import FOR_DOC
+from ..services.sentence_split import close_sentences, join_units, sentence_units
 from ..services.settings_store import load_settings
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -652,9 +653,13 @@ def _reextract_document(doc_id: int) -> int:
                         for lg in langs:
                             parts = [trans_by[g["id"]][lg] for g in group if lg in trans_by.get(g["id"], {})]
                             sep = "" if lg.lower().startswith(("zh", "ja", "ko")) else " "
-                            text = sep.join(p["text"].strip() for p in parts)
+                            text = parts[0]["text"].strip()
+                            for p in parts[1:]:  # (Chinese needs no space, but a word or number after it does)
+                                more = p["text"].strip()
+                                text += (sep or (" " if re.match(r"[A-Za-z0-9]", more) else "")) + more
                             merge_rows.append((r["id"], lg, parts[0]["model"], parts[0]["prompt_ver"], text,
-                                               max(p["edited"] for p in parts)))
+                                               max(p["edited"] for p in parts),
+                                               carry.STALE if any(p["cache_key"] == carry.STALE for p in parts) else None))
                         for g in group:  # notes follow the merged block
                             consumed_old.add(g["id"])
                             remap_notes[g["id"]] = r["id"]
@@ -667,7 +672,7 @@ def _reextract_document(doc_id: int) -> int:
         for row in merge_rows:
             db.execute(
                 "INSERT OR IGNORE INTO translations (block_id, lang, model, prompt_ver, text, edited, cache_key)"
-                " VALUES (?,?,?,?,?,?,NULL)",
+                " VALUES (?,?,?,?,?,?,?)",
                 row,
             )
             kept += 1
@@ -725,7 +730,36 @@ def _reextract_document(doc_id: int) -> int:
                 for i, (a, b, edited) in enumerate(pairs):
                     db.execute("INSERT INTO sentences (block_id, idx, src_text, tgt_text, edited) VALUES (?,?,?,?,?)",
                                (nb, i, a, b, edited))
+        _mend_translations(db, doc_id)
     return kept
+
+
+def _mend_translations(db, doc_id: int) -> None:
+    """What earlier versions put together wrongly and can be put right without the model: the
+    full stop missing between two sentences, the note of a glossary entry in the translation."""
+    notes = [dict(r) for r in db.execute(
+        f"SELECT tgt_term, note FROM glossary WHERE {FOR_DOC} AND trim(coalesce(note, ''))!=''", (doc_id, doc_id))]
+    for r in db.execute(
+        "SELECT t.id, t.block_id, t.lang, t.text, b.text AS src, b.meta_json FROM translations t JOIN blocks b ON b.id=t.block_id"
+        " WHERE b.doc_id=? AND t.edited=0 AND t.lang NOT LIKE '\\_\\_%' ESCAPE '\\' AND b.type NOT IN ('code', 'table')", (doc_id,)
+    ).fetchall():
+        src = json.loads(r["meta_json"] or "{}").get("ph") or r["src"]
+        rows = db.execute("SELECT id, src_text, tgt_text, edited FROM sentences WHERE block_id=? ORDER BY idx", (r["block_id"],)).fetchall()
+        units = sentence_units(src)
+        text = r["text"]
+        tgts = [s["tgt_text"] for s in rows]
+        if len(rows) == len(units) > 1 and not any(s["edited"] for s in rows):
+            segs = [s for s, _ in units]
+            if join_units(segs, tgts, r["lang"]) == text:
+                tgts = close_sentences([u for _, u in units], segs, tgts, r["lang"])
+                text = join_units(segs, tgts, r["lang"])
+        text = translate_worker.without_notes(text, src, notes)
+        if text == r["text"]:
+            continue
+        db.execute("UPDATE translations SET text=? WHERE id=?", (text, r["id"]))
+        for s, new in zip(rows, tgts):
+            db.execute("UPDATE sentences SET tgt_text=? WHERE id=?",
+                       (translate_worker.without_notes(new, s["src_text"], notes), s["id"]))
 
 
 def _pieces(cands: list, target: str) -> list | None:

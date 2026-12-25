@@ -260,3 +260,55 @@ def test_numbered_headings_are_headings_and_large_lists_are_lists():
     _, b = read([(80, 100, "1. Oaks", "helv", 20), (80, 128, "2. Pines", "helv", 20), (80, 156, "3. Birches", "helv", 20),
                  (72, 300, body), (72, 314, body), (72, 328, body)])
     assert {x["type"] for x in b if x["text"][0].isdigit()} == {"list"}
+
+
+def test_an_entry_with_its_text_set_in_ends_where_the_next_label_stands():
+    _, b = read([
+        (72, 100, "Garden A   runs from the gate to the old pear tree with hedges on both sides of it. Mark the"),
+        (150, 114, "turning point of the path and say which hedge is the taller one"),
+        (150, 128, "there and why (Fig. 1)."),
+        (72, 142, "Garden B   has no hedge at all (Fig. 1)."),
+    ])
+    assert [x["text"].split("  ")[0] for x in b][-1] == "Garden B"
+    assert not any("Garden B" in x["text"] and "turning" in x["text"] for x in b)
+
+
+def test_the_end_of_a_sentence_in_a_listing_font_is_no_listing():
+    items = [
+        (72, 100, "The lamp blinks once for every plant that has been watered and for no other. Do not send"),
+        (72, 114, "10010 11001", "cour", 11), (152, 114, "or", "helv", 11), (166, 114, "11011.", "cour", 11),
+        (72, 160, "Then call the gardener:"),
+        (72, 180, "water(bed, 3)", "cour", 11),
+    ]
+    _, b = read(items)
+    assert [x["type"] for x in b] == ["paragraph", "paragraph", "code"]
+    assert b[0]["text"].replace("\n", " ").endswith("Do not send 10010 11001 or 11011.")
+
+
+def test_points_at_the_right_margin_stay_there():
+    _, b = read([
+        (72, 90, "Exercise 1 - The hedge", "helv", 16), (452, 90, "[25 points]", "helv", 16),
+        (72, 120, "This exercise is about the hedge between the two gardens and nothing else in the world."),
+        (72, 134, "All that you need for it is in the table of the hedges on the page before this one here."),
+    ])
+    by = {x["text"].split()[0]: x["style"].get("align") for x in b}
+    assert by["[25"] == "right" and by["Exercise"] is None and by["This"] is None
+
+
+def test_lines_set_in_together_are_not_centred_by_chance():
+    _, b = read([
+        (72, 100, "2.1.  The hedge is cut twice in a year and every cut is written down in the book of the garden"),
+        (108, 114, "with its date."),
+        (108, 150, "The cuttings may be left where they fall, the birds like them there."),
+        (108, 190, "Nobody walks on the grass while it is wet."),
+        (72, 230, "The next part of this sheet is about the roses and it has a long line that ends at the margin"),
+    ])
+    assert not any(x["style"].get("align") for x in b)
+
+
+def test_cells_know_their_font_and_the_line_they_stand_on():
+    rows = [("Bed", "Size"), ("Hedge", "12 m"), ("Roses", "4 m")]
+    _, b = read([(80 + 200 * c, 118 + 27 * r, t, "tiro", 11) for r, row in enumerate(rows) for c, t in enumerate(row)],
+                [(72, 100 + 27 * r, 472, 100 + 27 * r) for r in range(4)] + [(x, 100, x, 181) for x in (72, 272, 472)])
+    cells = [x for x in b if x["type"] == "table"][0]["meta"]["cells"]
+    assert len(cells) == 6 and all("Times" in c["font"] and abs(c["base"] - 18) < 0.6 for c in cells)

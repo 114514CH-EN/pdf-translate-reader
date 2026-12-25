@@ -369,7 +369,10 @@ def _draw_table(page, meta: dict, trans: str, style: dict, arch, css, mi=None, p
             # the white below, instead of every cell being shrunk by itself
             size = float(cell_style.get("size") or 10)
             left, top, right = (c.get("inset") or [3, 2, 3])[:3]
-            y0 = max(rect.y0 - 2, min(rect.y0 + float(top or 0) - 0.22 * size, rect.y1 - size))
+            # (the first line of an html box stands 0.97 of the type size below its top; without the
+            # line of the source, as on a scanned page: from the top of its letters)
+            at = float(c["base"]) - 0.97 * size if c.get("base") is not None else float(top or 0) - 0.22 * size
+            y0 = max(rect.y0 - 2, min(rect.y0 + at, rect.y1 - size))
             x0 = rect.x0 + (1.5 if c.get("align") else min(max(float(left or 0) - 0.5, 1.5), 0.5 * rect.width))
             x1 = rect.x1 - (min(max(float(right or 0) - 0.5, 1.5), 0.4 * rect.width) if c.get("align") == "right" else 1.5)
             inner = fitz.Rect(x0, y0, x1, max(rect.y1 - 1, y0 + 1.4 * size))

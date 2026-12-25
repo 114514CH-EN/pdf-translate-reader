@@ -855,6 +855,17 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - 前端：`MissingBanner`（补译条）、`sharp()`（按显示大小取公式图，`original.png?s=`）、`shownAsPrinted`、字体按名字分衬线时先排除 sans。
 - 测试：`test_layout_reading.py`、`test_carry.py`、`test_translate_worker.py`、`tools/e2e/translate.js`。**没有试过**：真实模型在新提示词下的译文（只用替身模型测过流程）。
 
+### M82 切走再回来，翻译任务接得上；表格字体与基线；术语统一 + v1.29.1（2026-12-25）✅
+
+- 起因：第一次有真模型用新提示词翻出来的文档，对照着看。
+- **任务跟踪**：`useTranslationStore.reset()` 在换文档时把 `job` 清掉，回来以后没人再订阅它，页面停在切走时的样子。现在 `GET /api/jobs` 列出正在跑的任务，`useJobsElsewhere` 在换文档、任务开始和结束时看一眼：本文档的接回来，别的文档的放进 `elsewhere`（标签下的进度、翻完提示）。`setJob` 不接受别的文档的任务（点了翻译马上切走）。`start_translate_job`：整份的任务已经在跑，就返回那一个。
+- **表格**：`.abs-cell` 没有写字体，跟着主题的 `--font-ui` 走。`_cell_style` 多存 `font` 和 `base`（第一行的基线），前端用 `fontBoundingBox` 算出每种字体的基线在行盒里的位置再对齐；导出用同一个数。
+- **译文**：`close_sentences` 给后面还有句子的句子补句号；提示词里术语备注换了写法，`without_notes` 再兜一次底；`_mend_translations` 在重新识别之后修已有的译文（手改过的不动）。
+- **术语统一**：`key_terms.py` 在本地找出反复出现的词组（2–4 个词，至少 3 次、2 段），翻译全文前用一次小请求定好译法，存在 `documents.terms_json`，每一批都带上；失败就照旧翻。大部分已经翻过的文档不做。
+- **版面**（EXTRACT_VER 31）：`_back_out`、`_gap_at`（标签 + 缩进正文的条目）、`_same_sentence`（等宽字体的半句话不是代码）、`_mark_right`、居中误判两处。
+- 测试：`test_terms_and_joining.py`、`tools/e2e/jobs.js`、`make_garden_fixture.py`。
+- **还没修**：页面图片还没生成过时（清掉 `assets` 再跑 `keep-place.js` 必现），「逐句对照 → 译文 → 双栏」会让位置漂 4% 页高；图片有了以后就不会。试过忽略内容变高引起的滚动，不是这个原因，已撤回。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）

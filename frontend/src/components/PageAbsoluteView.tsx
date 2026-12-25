@@ -142,6 +142,27 @@ function TableCells({
 /** line-height of .abs-cell */
 const CELL_LINE = 1.3;
 
+const baselines = new Map<string, number>();
+let pen: CanvasRenderingContext2D | null | undefined;
+
+/** How far below the top of a line of .abs-cell its text stands (em): fonts differ in this. */
+function baselineOf(family: string, weight: number): number {
+  const key = `${weight} 100px ${family}`;
+  let at = baselines.get(key);
+  if (at === undefined) {
+    pen ??= document.createElement('canvas').getContext('2d');
+    at = 0.98;
+    if (pen) {
+      pen.font = key;
+      const m = pen.measureText('x');
+      const [a, d] = [m.fontBoundingBoxAscent / 100, m.fontBoundingBoxDescent / 100];
+      if (a > 0.4 && a + d < 3) at = (CELL_LINE - (a + d)) / 2 + a;
+    }
+    baselines.set(key, at);
+  }
+  return at;
+}
+
 /** One translated cell, laid out like the source text: same inset, alignment and size. */
 function TableCellView({
   cell,
@@ -174,8 +195,12 @@ function TableCellView({
   const h = Math.max(1, (y1 - y0) * zoom);
   useFitBox(ref, size, [text, size, w, h, editable]);
   const [il, it, ir] = cell.inset ?? [3, 2, 3];
-  // the CSS line box sits ~0.2em above the glyph tops
-  const lift = (it - 0.22 * pt) * zoom;
+  // the font of the source, not the one of the program around it
+  const family = fontStack(cell.font, size);
+  const weight = cell.bold ? 700 : 400;
+  // the translation stands on the line of the source text
+  // (not known for a scanned page: the CSS line box sits ~0.2em above the glyph tops)
+  const lift = cell.base != null ? cell.base * zoom - baselineOf(family, weight) * size : (it - 0.22 * pt) * zoom;
   const padTop = Math.max(0, lift);
   // rows set as close as the lines of a paragraph: one line of Chinese is a little taller and
   // may reach into the white around it, instead of every cell shrinking by itself
@@ -201,6 +226,7 @@ function TableCellView({
         top: (y0 - offset[1]) * zoom + up,
         width: w,
         height: Math.max(h - up, Math.min(line, 1.6 * h)),
+        fontFamily: family,
         fontSize: size,
         paddingTop: padTop,
         paddingLeft: cell.align ? 2 * zoom : padSide,
@@ -212,7 +238,7 @@ function TableCellView({
               : Math.min(padSide, 4 * zoom),
         textAlign: cell.align ?? 'left',
         color: light ? undefined : colorToCss(cell.color),
-        fontWeight: cell.bold ? 700 : undefined,
+        fontWeight: weight,
       }}
     >
       {editable ? text : <MathText text={text} runs={runs} page={page} basePt={pt} />}
