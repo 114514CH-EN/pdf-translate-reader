@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api } from '../api/client';
-import { MathText, OrigFigure, type PageImage } from './MathText';
+import { MathText, OrigFigure, cropImage, sharp, type PageImage } from './MathText';
+import { shownAsPrinted } from '../lib/kept';
 import { scrollPageIntoView } from '../hooks/useSyncScroll';
 import { useTranslationStore, type PageData } from '../stores/translation';
 import { useViewStore } from '../stores/view';
@@ -78,7 +79,7 @@ function CellCrop({ page, bbox, basePt }: { page: PageImage; bbox: [number, numb
         verticalAlign: 'middle',
         width: `${(x1 - x0) * e}em`,
         height: `${(y1 - y0) * e}em`,
-        backgroundImage: `url("${page.url}")`,
+        backgroundImage: cropImage(page),
         backgroundRepeat: 'no-repeat',
         backgroundSize: `${page.width * e}em ${page.height * e}em`,
         backgroundPosition: `${-x0 * e}em ${-y0 * e}em`,
@@ -130,7 +131,8 @@ function PairRow({ block, page, hovered, failed, onHover, editMode, onSave, onSa
   const srcText = block.meta?.ph ?? block.text;
   const tgt = block.translation;
   const show = (t: string) => <MathText text={t} runs={runs} page={page} basePt={basePt} />;
-  const sentences = block.sentences && block.sentences.length > 1 ? block.sentences : null;
+  const kept = shownAsPrinted(block) && !editMode;
+  const sentences = !kept && block.sentences && block.sentences.length > 1 ? block.sentences : null;
 
   return (
     <div
@@ -144,9 +146,10 @@ function PairRow({ block, page, hovered, failed, onHover, editMode, onSave, onSa
         {block.translation_edited ? <span className="flow-edited">已编辑</span> : null}
         {sentences && <span className="flow-kind subtle">逐句 {sentences.length}</span>}
         {failed && <span className="flow-failed">翻译失败</span>}
+        {kept && <span className="flow-kind subtle">{block.meta?.keep === 'refs' ? '参考文献，保持原文' : '保持原文'}</span>}
       </div>
 
-      {block.type === 'formula' ? (
+      {block.type === 'formula' || (kept && block.meta?.keep === 'tangled') ? (
         <OrigFigure page={page} bbox={block.bbox} />
       ) : block.type === 'code' ? (
         <>
@@ -168,6 +171,8 @@ function PairRow({ block, page, hovered, failed, onHover, editMode, onSave, onSa
             <EditableTgt block={block} editMode={editMode} onSave={onSave} render={(t) => t} />
           )}
         </>
+      ) : kept ? (
+        <div className="flow-src is-kept">{show(srcText)}</div>
       ) : sentences && !editMode ? (
         <div className="flow-sentences">
           {sentences.map((s) => (
@@ -320,7 +325,8 @@ function ArticleBlock({
   const runs = block.meta?.math;
   const basePt = block.style?.size || 11;
   const src = block.meta?.ph ?? block.text;
-  const tgt = block.translation;
+  const kept = shownAsPrinted(block);
+  const tgt = kept ? src : block.translation;
   const text = tgt || src;
   const show = (t: string) => <MathText text={t} runs={runs} page={page} basePt={basePt} />;
   const hover = { onMouseEnter: () => onHover(block.id), onMouseLeave: () => onHover(null) };
@@ -333,7 +339,7 @@ function ArticleBlock({
       </Tag>
     );
   }
-  if (block.type === 'formula') {
+  if (block.type === 'formula' || (kept && block.meta?.keep === 'tangled')) {
     return (
       <div className="art-formula" data-block-id={block.id} {...hover}>
         <OrigFigure page={page} bbox={block.bbox} />
@@ -414,9 +420,9 @@ export function ArticlePage({
   before: PageData | undefined;
   onHover: (id: string | null) => void;
 }) {
-  const img = { url: page?.original, width: page?.width ?? 595, height: page?.height ?? 842 };
+  const img = { url: page?.original, sharp: sharp(page?.original, 1.4), width: page?.width ?? 595, height: page?.height ?? 842 };
   const shown = (page?.blocks ?? []).filter(
-    (b) => b.type !== 'image' && !inMargin(b, img.height) && !(page?.figures?.length && insideFigure(b, page.figures)),
+    (b) => b.type !== 'image' && !b.meta?.turned && !inMargin(b, img.height) && !(page?.figures?.length && insideFigure(b, page.figures)),
   );
   // the last paragraph of the previous page, for a paragraph carried over the page break
   const prevBlocks = before?.blocks?.filter((b) => b.type !== 'image' && !inMargin(b, before.height)) ?? [];
@@ -566,8 +572,8 @@ export function FlowTranslationPane({
               {interleave(
                 blocks.filter(
                   (b) =>
-                    !(page?.figures?.length) ||
-                    (b.type !== 'image' && !insideFigure(b, page.figures)),
+                    !b.meta?.turned &&
+                    (!(page?.figures?.length) || (b.type !== 'image' && !insideFigure(b, page.figures))),
                 ),
                 page?.figures ?? [],
               ).map((item, i) =>
@@ -585,7 +591,7 @@ export function FlowTranslationPane({
                   <PairRow
                     key={item.id}
                     block={item}
-                    page={{ url: page?.original, width: page?.width ?? 595, height: page?.height ?? 842 }}
+                    page={{ url: page?.original, sharp: sharp(page?.original, 1.4), width: page?.width ?? 595, height: page?.height ?? 842 }}
                     hovered={hoverId === item.id}
                     failed={failed.has(String(item.id))}
                     onHover={setHover}

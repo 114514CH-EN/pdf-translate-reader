@@ -9,7 +9,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useViewStore } from '../stores/view';
 import type { AssistantMode } from '../types';
 import { Icon } from './Icon';
-import { Markdown } from './Markdown';
+import { InlineMarkdown, Markdown } from './Markdown';
 
 const QUICK: { mode: AssistantMode; label: string; title: string }[] = [
   { mode: 'page', label: '总结本页', title: '总结当前页的要点和容易忽略的地方' },
@@ -175,7 +175,7 @@ export function AssistantTab({ docId }: { docId: string }) {
           <div className="question-chips">
             {questions.map((q, i) => (
               <button key={i} type="button" className="chip" disabled={streaming} onClick={() => void doSend(q)}>
-                {q}
+                <InlineMarkdown text={q} />
               </button>
             ))}
           </div>

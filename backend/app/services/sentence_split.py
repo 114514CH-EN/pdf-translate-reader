@@ -7,9 +7,16 @@ _ABBREV = {
     "mr", "mrs", "ms", "dr", "prof", "inc", "ltd", "co", "corp", "etc", "vs",
     "fig", "eq", "no", "vol", "pp", "approx", "dept", "est", "min", "max",
     "st", "jr", "sr", "ref", "ed", "al", "e.g", "i.e", "cf", "ca",
+    "proc", "conf", "figs", "eqs", "refs", "sec", "chap", "resp", "univ", "ph.d",
+    "jan", "feb", "aug", "sept", "oct", "nov", "dec",
 }
 
 _SENT_END = re.compile(r"([。！？!?；;])|(\.)(\s|$|\")")
+
+
+_ITEM_NO = re.compile(
+    r"(?:(?:fig|figure|table|tab|eq|equation|section|sec|chapter|task|question|q|step|part|lab|example|exercise|problem|no|item)\.?\s*)?"
+    r"\(?\d+(?:\.\d+)*\.", re.I)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -35,6 +42,10 @@ def split_sentences(text: str) -> list[str]:
                 while i + 1 < n and para[i + 1] in "。！？!?；;":
                     i += 1
                     buf += para[i]
+                # "（……开着。）": the bracket closes the sentence it stands behind
+                while i + 1 < n and para[i + 1] in "）)」』”’】》":
+                    i += 1
+                    buf += para[i]
                 sents.append(buf.strip())
                 buf = ""
             elif ch == ".":
@@ -48,8 +59,11 @@ def split_sentences(text: str) -> list[str]:
                     is_decimal = i > 0 and para[i - 1].isdigit() and i + 1 < n and para[i + 1].isdigit()
                     is_abbrev = prev_word.lower().strip(".,") in _ABBREV or re.fullmatch(r"[A-Za-z]", prev_word or "")
                     is_initial = bool(re.fullmatch(r"[A-Z]", prev_word or ""))
-                    is_item_no = bool(re.fullmatch(r"\(?\d+(\.\d+)*", prev_word or ""))  # "1.1." / "2."
-                    if not (is_decimal or is_abbrev or is_initial or is_item_no):
+                    # "1.1." / "2." / "Figure 3." in front of a text; "… is 64." ends its sentence
+                    is_item_no = bool(_ITEM_NO.fullmatch(buf.strip()))
+                    after = para[i + 1:].lstrip()[:1]  # ". . .", which ends nothing unless a new sentence follows
+                    is_dots = after == "." or (buf[:-1].rstrip()[-1:] == "." and not after.isupper())
+                    if not (is_decimal or is_abbrev or is_initial or is_item_no or is_dots):
                         if nxt in '"”’\')':
                             i += 1
                             buf += para[i]
@@ -111,7 +125,7 @@ def sentence_units(text: str) -> list[tuple[int, str]]:
 
 def join_units(segment_ids: list[int], sentences: list[str], target_lang: str) -> str:
     """Rebuild a block translation from per-sentence translations."""
-    sep = "" if target_lang in ("zh", "ja", "zh-TW", "zh-CN") else " "
+    close = target_lang in ("zh", "ja", "zh-TW", "zh-CN")
     parts: list[str] = []
     prev_seg = None
     for seg, sent in zip(segment_ids, sentences):
@@ -121,7 +135,10 @@ def join_units(segment_ids: list[int], sentences: list[str], target_lang: str) -
         elif seg != prev_seg:
             parts.append("\n" + sent)
         else:
-            parts.append(sep + sent)
+            # Chinese sentences follow each other without a space, but "Demo Institute." and
+            # "In Proc. of" next to each other need one
+            latin = re.search(r"[A-Za-z0-9.,;:!?)\]]$", parts[-1]) and re.match(r"[A-Za-z0-9(\[]", sent)
+            parts.append(("" if close and not latin else " ") + sent)
         prev_seg = seg
     return "".join(parts)
 

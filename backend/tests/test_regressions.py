@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pymupdf as fitz
 
-from app.services.extract import _has_columns, _has_ruling, extract_page
+from app.services.extract import _has_ruling, extract_page
 from app.services.structure import build_blocks
 
 LOREM = "Signal processing transforms data between the time and frequency domains. " * 3
@@ -34,7 +34,7 @@ def test_table_detection_is_skipped_on_plain_text_pages():
     p = d.new_page()
     p.insert_textbox(fitz.Rect(72, 72, 520, 400), LOREM * 3, fontsize=11)
     payload = extract_page(p, None)
-    assert not _has_ruling(p) and not _has_columns(payload["raw_blocks"])
+    assert not _has_ruling(p)
     assert payload["tables"] == []
     p2 = d.new_page()
     p2.draw_line((72, 100), (520, 100))

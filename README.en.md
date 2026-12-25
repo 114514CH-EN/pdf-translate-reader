@@ -16,6 +16,8 @@ The interface can be switched between Chinese and English (EN in the tab strip);
 - Opens PDFs, Word documents (.docx / .doc / .rtf / .odt) and slides (.pptx / .ppt / .odp). Word and PowerPoint files are turned into a PDF on import with whatever is already on the computer (Microsoft Office, WPS or LibreOffice), so the layout matches; with none of them .docx and .pptx still open through a simple built-in conversion (some of the layout is lost)
 - Page view: the translation keeps the original's positions, font sizes and colours (headings, numbered-list indents and table cell alignment follow the source). A sentence-by-sentence view lets you edit each sentence
 - Formulas are never re-typeset: inline and display math are cropped from the rendered page, so subscripts and superscripts match the original
+- Tables with horizontal rules only, as in most papers, are translated cell by cell; references stay in the original so they can be looked up (each can still be translated by itself)
+- When paragraphs have no translation, a bar at the top says how many and what they cost; only those are translated, not the whole document again
 - Text inside pictures can be translated too (Settings → Translation, off by default): text is recognised locally and painted back at the same place, size and colour
 - Glossary (global and per document) that can be extracted from the document automatically; consistency polishing
 - Estimates of tokens, cost and time before translating; a thin progress line along the top, one segment per page (click to jump)

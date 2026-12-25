@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import re
+import unicodedata
 from pathlib import Path
 
 import pymupdf as fitz
@@ -128,16 +129,60 @@ def _cell_placeholders(words: list[tuple], bbox: list[float], marks: list[tuple]
 _MATH_DUP = re.compile("([\U0001D400-\U0001D7FF])\\1")
 
 
+# The Symbol font keeps its letters in the private area: position in the font -> character
+_SYMBOL = {0xF000 + code: ch for start, chars in (
+    (0x22, "∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥"),
+    (0x61, "αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼"),
+    (0xA2, "′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…"),
+    (0xC4, "⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓"),
+    (0xE5, "∑"), (0xF2, "∫"),
+) for code, ch in enumerate(chars, start)}
+
+
+def _symbol_letters(raw_blocks: list[dict]) -> dict[int, str]:
+    """What the private characters on this page stand for, where they are set in Symbol
+    (words come without their font)."""
+    seen = {ord(ch) for rb in raw_blocks for ln in rb.get("lines", []) for sp in ln["spans"]
+            if "symbol" in (sp.get("font") or "").lower() for ch in (sp.get("text") or "")}
+    return {code: ch for code, ch in _SYMBOL.items() if code in seen}
+
+
 def _fix_text(text: str, dedupe: bool) -> str:
     return _MATH_DUP.sub(r"\1", text) if dedupe and text else text
 
 
-def _page_has_dup_glyphs(page: fitz.Page) -> bool:
-    """Detect the zero-width duplicate-glyph pattern in math fonts."""
-    try:
-        raw = page.get_text("rawdict")
-    except Exception:
+class _Printed:
+    """Text set twice at the same place (a shadow, letters made bold by printing them again,
+    a title that lies on the slide and on its template) is read once."""
+
+    def __init__(self) -> None:
+        self.at: dict[str, list[tuple[float, float]]] = {}
+
+    def before(self, text: str, x: float, y: float) -> bool:
+        text = text.strip()
+        if not text:
+            return False
+        known = self.at.setdefault(text, [])
+        if any(abs(x - a) < 1.2 and abs(y - b) < 1.2 for a, b in known):
+            return True
+        known.append((x, y))
         return False
+
+
+def _ink(raw: dict, block: int, line: int, span: int, text: str) -> tuple[float, float] | None:
+    """Where the letters of a piece begin and end. " h" begins with the space before it: the
+    picture of that formula took the edge of the letter in front of it along."""
+    if text == text.strip() or not text.strip():
+        return None
+    try:
+        chars = [c for c in raw["blocks"][block]["lines"][line]["spans"][span]["chars"] if c["c"].strip()]
+        return round(chars[0]["bbox"][0], 2), round(chars[-1]["bbox"][2], 2)
+    except (KeyError, IndexError):
+        return None
+
+
+def _page_has_dup_glyphs(raw: dict) -> bool:
+    """Detect the zero-width duplicate-glyph pattern in math fonts."""
     for blk in raw.get("blocks", []):
         for ln in blk.get("lines", []) if blk.get("type") == 0 else []:
             for sp in ln.get("spans", []):
@@ -504,7 +549,7 @@ def _merge_wrapped_rows(cells: list[dict], n_rows: int, rules: tuple, words: lis
     return new_row, out
 
 
-EXTRACT_VER = 29  # v29: two-column pages read column by column — columns are found from the wide blocks first, so a short heading at the top of the right column no longer pulls both columns into one read row by row; v28: formulas in table cells are found by where their pieces are, not by their text (a fraction's numerator on the line above, an integral's path letter below); text | formula | text stored as separate lines of one block is one line again; misread glyphs are judged by how they come (one or two at a time, not in words) instead of by their ratio to Latin letters, which failed on pages full of squared terms; grad / div / curl are operator names and a formula font may set a stray word; v27: a font a page uses only for math-italic letters (no prose words) is a formula font, whatever its name (Word embeds Cambria Math as "CIDFont+F4"); v26: on a Latin-script page, one-to-three-character pieces of Indic / Ethiopic script are misread formula glyphs (Word Cambria Math: ∂ as Telugu, x as a Tamil digit, big parentheses as Ethiopic); v25: Word Cambria Math exponents that come out as Odia letters are formula pieces; a path of several filled rectangles (Word table borders) covers only those rectangles, not their outline — whole tables of text were taken for hidden; thin rules never hide text; v24: lines the PDF broke at a stacked superscript+subscript are joined again, and such a letter with its scripts is a formula; a formula of only small scripts sits on its line's baseline (superscripts stay raised); v23: a lone control code is a bullet, OT1 ligature codes (0x1B–0x1F) are letters again; a span with any private-use or other undrawable character is a formula, with the rest of its word (arev's remapped math-italic letters); formula letters no longer make the prose around them italic or bold; v22: private-use characters (math letters some fonts map there, e.g. arev's v, w) are formula runs; a bold title line and the plain line under it (author) are separate blocks; centred lines and blocks keep their centring; v21: table rows that exist only in some columns (vertically merged cells beside them) are split at their partial rules, raised exponents in the text font become Unicode superscripts (10⁵, not 105); v20: bold vectors (\\mathbf) and derivative dots inside their formula, centred titles and chart labels wrapped over two lines are one paragraph; v19: text painted over by a later opaque shape or picture (an old chart under a new one) is skipped; v18: lines rebuilt from math pieces (LaTeX fractions, numerators in the text font), formulas on consecutive lines kept apart, vector brackets and tall integral signs inside formula boxes, wordless blocks shown as formulas; v17: a text line broken by Word math into several PDF blocks (fractions, cases) is one line again; v16: wrapped lines of tall ruled table cells rejoined into one cell; v15: code blocks (monospace listings, only comments translated), Courier "o" sub-bullets, brackets pulled into formulas; v8: cell text inset/alignment + hanging list indents; v7: inline bold no longer splits paragraphs; v6 tab-stop segments; v5 mixed-cell placeholders
+EXTRACT_VER = 30  # v30: paragraphs are told apart by the space between them; a letter with its superscript or subscript, and single letters chained to it by operators, are a formula; "tables" made of nothing but fraction bars are not tables; text that does not run from left to right is kept as it is; a cell whose formulas cannot be told from its words is shown from the page; v29: two-column pages read column by column — columns are found from the wide blocks first, so a short heading at the top of the right column no longer pulls both columns into one read row by row; v28: formulas in table cells are found by where their pieces are, not by their text (a fraction's numerator on the line above, an integral's path letter below); text | formula | text stored as separate lines of one block is one line again; misread glyphs are judged by how they come (one or two at a time, not in words) instead of by their ratio to Latin letters, which failed on pages full of squared terms; grad / div / curl are operator names and a formula font may set a stray word; v27: a font a page uses only for math-italic letters (no prose words) is a formula font, whatever its name (Word embeds Cambria Math as "CIDFont+F4"); v26: on a Latin-script page, one-to-three-character pieces of Indic / Ethiopic script are misread formula glyphs (Word Cambria Math: ∂ as Telugu, x as a Tamil digit, big parentheses as Ethiopic); v25: Word Cambria Math exponents that come out as Odia letters are formula pieces; a path of several filled rectangles (Word table borders) covers only those rectangles, not their outline — whole tables of text were taken for hidden; thin rules never hide text; v24: lines the PDF broke at a stacked superscript+subscript are joined again, and such a letter with its scripts is a formula; a formula of only small scripts sits on its line's baseline (superscripts stay raised); v23: a lone control code is a bullet, OT1 ligature codes (0x1B–0x1F) are letters again; a span with any private-use or other undrawable character is a formula, with the rest of its word (arev's remapped math-italic letters); formula letters no longer make the prose around them italic or bold; v22: private-use characters (math letters some fonts map there, e.g. arev's v, w) are formula runs; a bold title line and the plain line under it (author) are separate blocks; centred lines and blocks keep their centring; v21: table rows that exist only in some columns (vertically merged cells beside them) are split at their partial rules, raised exponents in the text font become Unicode superscripts (10⁵, not 105); v20: bold vectors (\\mathbf) and derivative dots inside their formula, centred titles and chart labels wrapped over two lines are one paragraph; v19: text painted over by a later opaque shape or picture (an old chart under a new one) is skipped; v18: lines rebuilt from math pieces (LaTeX fractions, numerators in the text font), formulas on consecutive lines kept apart, vector brackets and tall integral signs inside formula boxes, wordless blocks shown as formulas; v17: a text line broken by Word math into several PDF blocks (fractions, cases) is one line again; v16: wrapped lines of tall ruled table cells rejoined into one cell; v15: code blocks (monospace listings, only comments translated), Courier "o" sub-bullets, brackets pulled into formulas; v8: cell text inset/alignment + hanging list indents; v7: inline bold no longer splits paragraphs; v6 tab-stop segments; v5 mixed-cell placeholders
 # v6: tab-stop segments split; v5: formula placeholders inside mixed table cells; v4: same-baseline lines merged; v3: math runs (formula placeholders {{mN}}), formula blocks, math table cells
 
 
@@ -576,6 +621,7 @@ _PUA_BULLETS = {
     "\uf076": "❖", "\uf0d8": "➢", "\uf0e0": "➢", "\uf0fc": "✓", "\uf0fe": "☑", "\uf02d": "–",
 }
 _SYMBOL_FONT = re.compile(r"symbol|wingding|webding", re.I)
+_SYMBOL_BULLETS = {"\uf0b7": "•", "\uf02d": "–"}  # in Symbol itself the others are θ, λ, ν …
 
 
 # TeX's OT1 encoding puts the ff / fi / fl / ffi / ffl ligatures at 0x1B–0x1F; a font
@@ -585,8 +631,10 @@ _CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
 
 def _fix_bullets(text: str, font: str) -> str:
-    if text and _SYMBOL_FONT.search(font or "") and any(ch in _PUA_BULLETS for ch in text):
-        return "".join(_PUA_BULLETS.get(ch, ch) for ch in text)
+    if text and _SYMBOL_FONT.search(font or ""):
+        marks = _SYMBOL_BULLETS if "symbol" in font.lower() and "segoe" not in font.lower() else _PUA_BULLETS
+        if any(ch in marks for ch in text):
+            return "".join(marks.get(ch, ch) for ch in text)
     if text and _CONTROL_RE.search(text) and not MATH_FONT_RE.search(font or ""):
         # (in a math font a lone control code is a piece of a big bracket or brace —
         # TeX's cmex — and stays part of its formula)
@@ -631,8 +679,8 @@ def _split_span(sp: dict, n: int) -> tuple[dict, dict]:
     except Exception:
         whole, part = float(len(t) or 1), float(n)
     xm = x0 + (x1 - x0) * part / whole
-    a = {**sp, "text": t[:n], "bbox": [x0, y0, round(xm, 2), y1]}
-    b = {**sp, "text": t[n:], "bbox": [round(xm, 2), y0, x1, y1],
+    a = {**sp, "ink": None, "text": t[:n], "bbox": [x0, y0, round(xm, 2), y1]}
+    b = {**sp, "ink": None, "text": t[n:], "bbox": [round(xm, 2), y0, x1, y1],
          "origin": [round(xm, 2), (sp.get("origin") or [x0, y1])[1]]}
     return a, b
 
@@ -676,6 +724,18 @@ def _absorb_brackets(spans: list[dict]) -> list[dict]:
                 j += 1
         i = j
     return out
+
+
+def _mark_decimal_points(raw_blocks: list[dict]) -> None:
+    """TeX sets the point of "0.1" in the formula font: a number, not "0 <picture> 1"."""
+    for rb in raw_blocks:
+        for ln in rb["lines"]:
+            spans = [sp for sp in ln["spans"] if sp.get("text")]
+            for a, dot, b in zip(spans, spans[1:], spans[2:]):
+                if (dot["text"] in (".", ",") and a["text"][-1:].isdigit() and b["text"][:1].isdigit()
+                        and a["font"] == b["font"] and not MATH_FONT_RE.search(a["font"])
+                        and b["bbox"][0] - a["bbox"][2] < 0.5 * a["size"]):
+                    dot["font"] = a["font"]
 
 
 def _is_math_span(sp: dict) -> bool:
@@ -810,6 +870,58 @@ def _mark_math_fonts(raw_blocks: list[dict]) -> None:
                     sp["_mfont"] = True
 
 
+_STYLE_SUFFIX = re.compile(r"[-,]?(?:PS|MT|Std|Pro|Regular|Roman|Italic|Oblique|Bold|Light|Medium|Semibold|It)+$", re.I)
+
+
+def _family(font: str) -> str:
+    name = (font or "").split("+")[-1].lower()
+    for known in ("symbol", "times", "arial", "calibri", "cambria", "helvetica", "georgia", "verdana"):
+        if known in name:
+            return known
+    while (short := _STYLE_SUFFIX.sub("", name)) != name and short:
+        name = short
+    return name
+
+
+def _mark_equation_editor(raw_blocks: list[dict]) -> None:
+    """Equations of Word's old editor and of MathType: every letter a piece of its own, in Times
+    and Symbol, whatever the text around them is set in. In a sheet in Arial, that Times is
+    used for nothing else, so all of it is formula — also the bold vectors and upright digits
+    that would pass for text anywhere else and left the formulas in shreds."""
+    spans = [sp for rb in raw_blocks for ln in rb["lines"] for sp in ln["spans"] if (sp.get("text") or "").strip()]
+    signs = [sp for sp in spans if _family(sp.get("font")) == "symbol"]
+    if not signs:
+        return
+    letters: dict[str, int] = {}
+    prose: dict[str, int] = {}
+    count: dict[str, int] = {}
+    for sp in spans:
+        f = _family(sp.get("font"))
+        words = [w for w in _WORD_RE.findall(sp["text"]) if w.lower() not in _OP_NAMES]
+        letters[f] = letters.get(f, 0) + sum(len(w) for w in words)
+        prose[f] = prose.get(f, 0) + sum(1 for w in words if len(w) >= 4)
+        count[f] = count.get(f, 0) + 1
+    body = max(letters, key=lambda f: letters[f])
+    if body == "symbol" or prose.get(body, 0) < 3:
+        return
+
+    def beside(a: dict, b: dict, room: float) -> bool:
+        gap = max(b["bbox"][0] - a["bbox"][2], a["bbox"][0] - b["bbox"][2])
+        return gap < room * max(a["size"], b["size"]) and abs(a["origin"][1] - b["origin"][1]) < 0.35 * max(a["size"], b["size"])
+
+    editor = {f for f in count if f not in (body, "symbol") and count[f] >= 2 and prose[f] * 12 <= count[f]
+              and any(beside(sp, sg, 0.6) for sp in spans if _family(sp.get("font")) == f for sg in signs)}
+    if not editor:
+        return
+    mine = [sp for sp in spans if _family(sp.get("font")) in editor]
+    for sp in mine:
+        sp["force_m"] = True
+    for sg in signs:
+        # (a bullet of a list has nothing of a formula next to it)
+        if any(beside(sp, sg, 1.6) for sp in mine) or sg["text"].strip() not in "•·▪‣●○◦■□◆◇–—-*":
+            sg["force_m"] = True
+
+
 def _join_split_rows(raw_blocks: list[dict]) -> list[dict]:
     """One line of text that the PDF reader broke at a stacked superscript + subscript.
 
@@ -874,6 +986,113 @@ def _join_split_rows(raw_blocks: list[dict]) -> list[dict]:
     return out
 
 
+_SUB_MAP = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+_ITALIC_FONT = re.compile(r"ital|obli|slant", re.I)
+# one-letter names and whatever ties them together: "m, n", "x = y"
+_VARIABLE = re.compile(r"[A-Za-z](?:[\s,=+\-−·×*/()\[\]|<>≤≥≠±]*[A-Za-z0-9])*")
+_ORDINAL = {"st", "nd", "rd", "th", "tm", "sm"}
+
+
+def _italic(sp: dict) -> bool:
+    return bool(sp.get("flags", 0) & 2) or bool(_ITALIC_FONT.search(sp.get("font") or ""))
+
+
+_DIFFERENTIAL = re.compile(r"(?:d[a-z])+")  # dx, dxdy
+
+
+def _is_variable(sp: dict) -> bool:
+    """An italic piece that names variables ("U", "m, n"), not a word set in italics."""
+    t = (sp.get("text") or "").strip()
+    return (bool(t) and _italic(sp) and bool(_VARIABLE.fullmatch(t))
+            and all(len(w) == 1 or _DIFFERENTIAL.fullmatch(w) for w in re.findall("[A-Za-z]+", t)))
+
+
+def _open_bracket(spans: list[dict], i: int) -> tuple[int, int] | None:
+    """Where the bracket opens that ends span i: (span, character). None if there are words in it."""
+    close = (spans[i].get("text") or "").rstrip()[-1:]
+    opener = {")": "(", "]": "[", "}": "{"}.get(close)
+    depth, inside = 0, ""
+    for k in range(i, max(-1, i - 9), -1):
+        text = spans[k].get("text") or ""
+        for c in range(len(text) - 1, -1, -1):
+            depth += (text[c] == close) - (text[c] == opener)
+            if depth == 0 and text[c] == opener:
+                inside = text[c:] + inside
+                words = [w for w in _WORD_RE.findall(inside) if w.lower() not in _OP_NAMES]
+                return (k, c) if not words else None
+        inside = text + inside
+    return None
+
+
+def _mark_scripts(raw_blocks: list[dict]) -> None:
+    """Letters with a superscript or a subscript that are set in an ordinary text font.
+
+    Many documents write their mathematics in the italic of the text font (LaTeX with arev,
+    mathastext or cmbright; Word with raised and lowered letters instead of the equation
+    editor). Joined into a string, AᵀB = C_N reads "ATB = CN", and that is what the
+    translation showed. Such a letter and its script are a formula, taken from the page. A
+    digit under an upright letter becomes a Unicode subscript instead (H₂O, R₁): that is
+    text. Raised digits after upright text are left to _plain_superscripts (m², 10⁵).
+    """
+    for blk in raw_blocks:
+        for ln in blk["lines"]:
+            spans = ln["spans"]
+            sizes = [sp["size"] for sp in spans if (sp.get("text") or "").strip()]
+            if len(sizes) < 2:
+                continue
+            body = max(sizes) or 10
+            i = 1
+            while i < len(spans):
+                sp, prev = spans[i], spans[i - 1]
+                here = i
+                i += 1
+                t = (sp.get("text") or "").strip()
+                before = prev.get("text") or ""
+                second = bool(prev.get("_script"))  # Uᵀ then ₙ: another script of the same letter
+                if (not t or len(t) > 8 or not before.strip() or before != before.rstrip()
+                        or sp["size"] >= 0.86 * body or (not second and sp["size"] >= 0.86 * prev["size"])
+                        or sp["bbox"][0] - prev["bbox"][2] > 0.25 * body):
+                    continue
+                base = prev["_base"] if second else prev["origin"][1]
+                shift = base - sp["origin"][1]
+                raised = bool(sp.get("flags", 0) & 1) or shift > 0.12 * body
+                if not raised and shift > -0.06 * body:
+                    continue  # small, but on the line: small capitals, a unit
+                if not second:
+                    token = re.search(r"[^\s,;:=+\-−×·/|<>]+$", before)
+                    word = token.group(0) if token else ""
+                    if word[-1:] in (")", "]", "}"):
+                        at = _open_bracket(spans, here - 1)  # (m, n)ᵗʰ
+                        if at is None:
+                            continue
+                        k, c = at
+                        if c:
+                            spans[k:k + 1] = list(_split_span(spans[k], c))
+                            k, here, i = k + 1, here + 1, i + 1
+                        for q in range(k, here):
+                            if (spans[q].get("text") or "").strip():
+                                spans[q]["force_m"] = True
+                        prev = spans[here - 1]
+                    else:
+                        letters = re.sub(r"[^A-Za-z\u0370-\u03ff]", "", word)
+                        if not letters or len(word) > 3:
+                            continue  # a footnote mark after a word, 10⁵, 1st
+                        if not _italic(prev) and not _is_math_span(prev):
+                            if raised and (_SUP_RE.match(t) or t.lower() in _ORDINAL
+                                           or not re.fullmatch(r"[A-Za-z0-9+\-−′]{1,3}", t)):
+                                continue  # m², s⁻¹, a trade mark, a footnote sign
+                            if not raised and t.isdigit():
+                                sp["text"] = (sp.get("text") or "").replace(t, t.translate(_SUB_MAP), 1)
+                                continue
+                        if len(before) > len(word):
+                            spans[here - 1:here] = list(_split_span(prev, len(before) - len(word)))
+                            here, i = here + 1, i + 1
+                            prev = spans[here - 1]
+                        prev["force_m"] = True
+                sp["force_m"] = sp["_script"] = True
+                sp["_base"] = base
+
+
 def _merge_math_rows(raw_blocks: list[dict]) -> list[dict]:
     """Rebuild text lines that the PDF split up around math.
 
@@ -934,6 +1153,15 @@ def _merge_math_rows(raw_blocks: list[dict]) -> list[dict]:
             a = par[a]
         return a
 
+    # the line of text a piece stands on: equations of two lines of text are two equations,
+    # however close the lines are set
+    lines_of_text = sorted({round(r["base"], 1) for r in recs if r["kind"] == "text"
+                            and len(_WORD_RE.findall("".join(sp.get("text") or "" for sp in raw_blocks[r["bi"]]["lines"][r["li"]]["spans"]))) >= 2})
+    row_of: dict[int, set[int]] = {}
+    for i, r in enumerate(frags):
+        on = [k for k, y in enumerate(lines_of_text) if abs(y - r["base"]) <= 0.12 * body]
+        row_of[i] = {on[0]} if on else set()
+    pairs = []
     for i, a in enumerate(frags):
         for j in range(i + 1, len(frags)):
             b = frags[j]
@@ -941,7 +1169,13 @@ def _merge_math_rows(raw_blocks: list[dict]) -> list[dict]:
             yo = min(a["bbox"][3], b["bbox"][3]) - max(a["bbox"][1], b["bbox"][1])
             # side by side (matrix columns, a brace and its rows) or stacked close
             if xo >= -1.1 * body and yo >= -0.4 * body:
-                par[find(j)] = find(i)
+                pairs.append((abs(a["bbox"][1] + a["bbox"][3] - b["bbox"][1] - b["bbox"][3]) / 2 + max(0.0, -xo), i, j))
+    for _, i, j in sorted(pairs):  # nearest first: a raised 2 goes to its own line
+        a, b = find(i), find(j)
+        if a == b or (row_of[a] and row_of[b] and max(row_of[a] | row_of[b]) != min(row_of[a] | row_of[b])):
+            continue
+        par[b] = a
+        row_of[a] = row_of[a] | row_of[b]
     clusters: dict[int, list[dict]] = {}
     for i, r in enumerate(frags):
         clusters.setdefault(find(i), []).append(r)
@@ -956,7 +1190,7 @@ def _merge_math_rows(raw_blocks: list[dict]) -> list[dict]:
         line = raw_blocks[r["bi"]]["lines"][r["li"]]
         words = [w for sp in line["spans"] if not _is_math_span(sp)
                  for w in _WORD_RE.findall(sp.get("text") or "") if w.lower() not in _OP_NAMES]
-        if len(words) > 3:
+        if len(words) > 3 or sum(len(w) for w in words) > 12:
             continue
         cx, cy = (r["bbox"][0] + r["bbox"][2]) / 2, (r["bbox"][1] + r["bbox"][3]) / 2
         for c in clusters_l:
@@ -1176,18 +1410,20 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
             t = (sp.get("text") or "").strip()
             if not is_m[k] and t and _BRIDGE_RE.match(t) and sp["size"] < 0.82 * (line_size[li] or sp["size"]):
                 is_m[k] = True
-        # bold vectors (\mathbf: the bold TEXT font): a single bold letter chained to real
-        # math through operators only — "F = ma", "y = Ax + b" — is part of that formula
+        # bold vectors (\mathbf: the bold TEXT font) and variables in the italic of the text font:
+        # single letters chained to real math through operators only — "F = ma", "y = Ax + b",
+        # "N × N", "m ≠ n" — are part of that formula
+        loose = [_bold_letter(sp) or _is_variable(sp) for _, _, sp in flat]
         k = 0
         while k < len(flat):
             li = flat[k][0]
             j = k
             while j < len(flat) and flat[j][0] == li and (
-                is_m[j] or _bold_letter(flat[j][2]) or _CHAIN_RE.match(flat[j][2].get("text") or "")
+                is_m[j] or loose[j] or _CHAIN_RE.match(flat[j][2].get("text") or "")
             ):
                 j += 1
-            core = [q for q in range(k, j) if is_m[q] or _bold_letter(flat[q][2])]
-            if core and any(is_m[q] for q in core) and any(not is_m[q] for q in core):
+            core = [q for q in range(k, j) if is_m[q] or loose[q]]
+            if len(core) > 1 and any(is_m[q] for q in core):
                 a, b = core[0], core[-1]
                 txt = lambda q: (flat[q][2].get("text") or "").strip()  # noqa: E731
                 if a > k and txt(a - 1) and all(c in _ACCENTS for c in txt(a - 1)):
@@ -1196,6 +1432,12 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
                 if b + 1 < j and txt(b + 1) in (")", "]") and \
                         inside.count("(") + inside.count("[") > inside.count(")") + inside.count("]"):
                     b += 1
+                # "score(d" with the ")" in the next piece of text: only what is whole
+                while b > a and not is_m[b]:
+                    inside = "".join(txt(q) for q in range(a, b + 1))
+                    if inside.count("(") + inside.count("[") <= inside.count(")") + inside.count("]"):
+                        break
+                    b = max((q for q in core if q < b), default=a)
                 for q in range(a, b + 1):
                     is_m[q] = True
             k = max(j, k + 1)
@@ -1213,6 +1455,7 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
                 is_m[k] = True
         # union-find by geometry (sub/superscripts can sit on separate "lines")
         idx = [k for k in range(len(flat)) if is_m[k] and (flat[k][2].get("text") or "").strip()]
+        worded = [_has_words(ln["spans"], line_size[li]) for li, ln in enumerate(blk["lines"])]
         parent = {k: k for k in idx}
 
         def find(a):
@@ -1232,7 +1475,9 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
                         and "row_base" in blk["lines"][flat[a][0]]):
                     # one visual line: pieces stacked above each other are a fraction or limits
                     v_ok = True
-                if v_ok and flat[a][0] != flat[b][0]:
+                if v_ok and flat[a][0] != flat[b][0] and worded[flat[a][0]] and worded[flat[b][0]]:
+                    v_ok = False  # two lines of the text: the exponent of one reaches up to the other
+                elif v_ok and flat[a][0] != flat[b][0]:
                     # pieces on different lines: a sub/superscript the PDF put on a line of its
                     # own, or overlapping glyphs — not the end of one text line and the start
                     # of the next ("… signal x(t)" / "x[n] = …" would become one formula)
@@ -1246,6 +1491,14 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
                     v_ok = script or ov >= 0.5 * max(min(ha, hb), 0.1)
                 if h_gap <= tol and v_ok:
                     parent[find(b)] = find(a)
+        # pieces that follow each other with nothing but space between them are one formula:
+        # "AᵀB = C = BAᵀ" would otherwise be three pictures for the translator to keep in order
+        for a, b in zip(idx, idx[1:]):
+            if flat[a][0] != flat[b][0] or any((flat[q][2].get("text") or "").strip() for q in range(a + 1, b)):
+                continue
+            ba, bb = flat[a][2]["bbox"], flat[b][2]["bbox"]
+            if -0.5 <= (bb[0] - ba[2]) / (line_size[flat[a][0]] or 10) <= 0.9:
+                parent[find(b)] = find(a)
         groups: dict[int, list[int]] = {}
         for k in idx:
             groups.setdefault(find(k), []).append(k)
@@ -1267,8 +1520,10 @@ def _assign_math_runs(raw_blocks: list[dict], counter: list[int]) -> list[dict]:
                 sp["m"] = rid
                 text += sp.get("text") or ""
                 if (sp.get("text") or "").strip():
-                    boxes.append(sp["bbox"])
                     b = sp["bbox"]
+                    if sp.get("ink"):
+                        b = [max(b[0], sp["ink"][0]), b[1], min(b[2], sp["ink"][1] + 0.1 * sp["size"]), b[3]]
+                    boxes.append(b)
                     pieces.append(((b[1] + b[3]) / 2, b[0], max(b[3] - b[1], 1.0), sp["text"].strip()))
                     if sp["size"] >= size:
                         size, base = sp["size"], sp["origin"][1]
@@ -1422,7 +1677,10 @@ def _refine_run_boxes(page: fitz.Page, raw_blocks: list[dict], runs: list[dict])
                     continue
                 box = [min(box[0], pb[0]), min(box[1], pb[1]), max(box[2], pb[2]), max(box[3], pb[3])]
                 grown = True
+        art = any(box[0] - 1 <= pb[0] and pb[2] <= box[2] + 1 and box[1] - 1 <= pb[1] and pb[3] <= box[3] + 1 for pb in paths)
         run["bbox"] = [round(v, 2) for v in box]
+        if art:
+            run["art"] = True  # a bar over a letter, a fraction bar: more than its letters
 
     # ink right above / below the box (tall integral signs, braces)
     scale = 2.0
@@ -1497,6 +1755,45 @@ def _refine_run_boxes(page: fitz.Page, raw_blocks: list[dict], runs: list[dict])
         run["bbox"] = [x0, round(y0, 2), x1, round(y1, 2)]
 
 
+_BELOW = set("fgjpqyQJ,;()[]{}|/\\_@$&μρφϕψηβγχξζς§")  # reach below the line
+_FLAT = set("acegmnopqrsuvwxyz.,:;−-–=+~·…×<>≈≤≥αγεηικμνοπρστυφχψωϕ")  # do not reach above a small x
+_PLAIN = re.compile(r"[\w\s.,:;−\-–=+~·…×<>≈≤≥()\[\]{}|/'′]+")
+
+
+def _clear_of_text(raw_blocks: list[dict], runs: list[dict], rules: list[tuple] = ()) -> None:
+    """The picture of a formula ends where its letters end when another line of text, or a line
+    drawn across the page (``rules``: y, from, to), is near:
+    its box leaves room above and below, and in closely set lines the tops of the next line's
+    letters were cut out along with it."""
+    own: dict[str, list[dict]] = {}
+    text: list[tuple[str | None, list[float], float]] = []
+    for blk in raw_blocks:
+        for ln in blk["lines"]:
+            for sp in ln["spans"]:
+                if (sp.get("text") or "").strip():
+                    if sp.get("m"):
+                        own.setdefault(sp["m"], []).append(sp)
+                    text.append((sp.get("m"), sp["bbox"], sp["origin"][1]))
+    for run in runs:
+        mine = own.get(run["id"]) or []
+        if run.pop("art", False) or not mine or not all(_PLAIN.fullmatch(sp["text"]) or all(unicodedata.category(c)[0] in "LNZP" for c in sp["text"]) for sp in mine):
+            continue  # tall signs: their real height is not known from the letters
+        letters = [(set(unicodedata.normalize("NFKC", sp["text"]).replace(" ", "")), sp["origin"][1], sp["size"]) for sp in mine]
+        low = max(y + (0.27 if chars & _BELOW else 0.04) * size for chars, y, size in letters)
+        high = min(y - (0.58 if chars <= _FLAT else 0.8 if all(c.isalnum() or c in "()[]{}|/,.;" for c in chars) else 1.0) * size
+                   for chars, y, size in letters)
+        x0, y0, x1, y1 = run["bbox"]
+        lines = [(b, base) for m, b, base in text if m != run["id"] and min(b[2], x1) - max(b[0], x0) > 0.5]
+        if low + 0.3 < y1 and any(b[1] < y1 and base > low + 0.3 * run.get("size", 10) for b, base in lines):
+            y1 = low + 0.3
+        for y, a, b in rules:  # the upper line of a table right under its caption
+            if a < x0 - 6 and b > x1 + 6 and low < y < y1 + 0.5:
+                y1 = max(low, y - 0.8)
+        if high - 0.3 > y0 and any(b[3] > y0 and base < high for b, base in lines):
+            y0 = high - 0.3
+        run["bbox"] = [x0, round(y0, 2), x1, round(y1, 2)]
+
+
 def _span_box(sp: dict) -> list[float]:
     """Span bbox with sane vertical extent.
 
@@ -1543,25 +1840,416 @@ def _has_ruling(page: fitz.Page) -> bool:
         return True
 
 
-def _has_columns(raw_blocks: list[dict]) -> bool:
-    """≥3 visual rows split into separate text pieces by wide gaps (tab-aligned
-    columns of a table without rulings)."""
-    rows: dict[int, list[tuple[float, float, float]]] = {}
-    for blk in raw_blocks:
-        for ln in blk.get("lines", []):
-            if not any((sp.get("text") or "").strip() for sp in ln.get("spans", [])):
+def _overlap(a: list[float], b: list[float]) -> float:
+    """Shared area, as a part of the smaller of the two boxes."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    small = min((x[2] - x[0]) * (x[3] - x[1]) for x in (a, b))
+    return w * h / small if small > 0 else 0.0
+
+
+def _find_tables(page: fitz.Page) -> list:
+    """The tables whose lines are drawn on the page.
+
+    Newer versions of PyMuPDF look at the page with a layout model first and drop every table
+    the model did not recognise: a plain grid of four rows, or a tutorial sheet with a question
+    in every row, came back as loose words laid over each other. What is drawn is enough here
+    (and a good deal faster).
+    """
+    try:
+        return list(page.find_tables(use_layout=False).tables)
+    except TypeError:  # a version without the model
+        return list(page.find_tables().tables)
+
+
+_LISTING = re.compile(r"^\d{1,3}:$")
+
+
+def _open_tables(rules: tuple, words: list[tuple], raw_blocks: list[dict]) -> list[tuple[int, int, list[dict]]]:
+    """Tables with rules above, below and under the head but nothing between the columns
+    (the usual kind in papers): (rows, columns, cells).
+
+    Nothing crosses such rules, so find_tables sees no cell, and the entries were read as
+    loose lines — or, with the layout model, as columns whose rows had run together.
+    """
+    groups: list[list[tuple[float, float, float]]] = []
+    for y, a, b in sorted(rules[0]):
+        if b - a < 60:
+            continue
+        g = next((g for g in groups if abs(g[-1][1] - a) <= 3 and abs(g[-1][2] - b) <= 3), None)
+        if g is None:
+            groups.append([(y, a, b)])
+        elif y - g[-1][0] > 3:
+            g.append((y, a, b))
+    sizes = [(sp["bbox"], sp["size"], len(sp.get("text") or "")) for rb in raw_blocks for ln in rb["lines"] for sp in ln["spans"]]
+    out: list[tuple[int, int, list[dict]]] = []
+    for g in groups:
+        if len(g) < 3:
+            continue
+        bands = []
+        for (y0, a, b), (y1, _, _) in zip(g, g[1:]):
+            inside = [w for w in words if a - 3 <= (w[0] + w[2]) / 2 <= b + 3 and y0 - 1 <= (w[1] + w[3]) / 2 <= y1 + 1]
+            here = sorted(z for bb, z, n in sizes for _ in range(min(n, 40))
+                          if a - 3 <= bb[0] and bb[2] <= b + 12 and y0 - 1 <= (bb[1] + bb[3]) / 2 <= y1 + 1)
+            size = here[len(here) // 2] if here else 10.0
+            lines = _table_lines(inside, size)
+            bands.append({"y0": y0, "y1": y1, "x0": a, "x1": b, "size": size, "lines": lines})
+        if len(bands) >= 4:
+            # a rule under every row: what stands between two of them is one row, on however many lines
+            most = max((len(ln["pieces"]) for bd in bands for ln in bd["lines"]), default=0)
+            single = [len(bd["lines"]) <= 4 and sum(1 for ln in bd["lines"] if len(ln["pieces"]) >= max(2, most - 1)) <= 1
+                      for bd in bands[1:]]
+            if sum(single) >= 0.75 * len(single):
+                for bd, one in zip(bands[1:], single):
+                    if one and len(bd["lines"]) > 1:
+                        bd["lines"] = [_one_row(bd["lines"], bd["size"])]
+        for bd in bands:
+            lines = bd["lines"]
+            split = sum(1 for ln in lines if len(ln["pieces"]) >= 2)
+            long = [len(" ".join(w[4] for w in p)) for ln in lines for p in ln["pieces"]]
+            prose = len(lines) >= 4 and sorted(long)[len(long) // 2] > 34 if long else True
+            # (the head of a table may be mostly wrapped lines)
+            bd["tab"] = not prose and split >= 1 and (split >= 0.6 * len(lines) or (split >= 0.3 * len(lines) and len(lines) <= 4))
+        k = 0
+        while k < len(bands):
+            if not bands[k]["tab"]:
+                k += 1
                 continue
-            b = ln["bbox"]
-            size = max((sp.get("size", 0) for sp in ln.get("spans", [])), default=10) or 10
-            rows.setdefault(round((b[1] + b[3]) / 2 / 3), []).append((b[0], b[2], size))
-    split = 0
-    for segs in rows.values():
-        segs.sort()
-        if any(segs[i + 1][0] - segs[i][1] >= 2 * segs[i][2] for i in range(len(segs) - 1)):
-            split += 1
-            if split >= 3:
-                return True
-    return False
+            j = k
+            # a band with one centred title ("Small models") may stand between two that are rows
+            while j + 1 < len(bands) and (bands[j + 1]["tab"] or (
+                    j + 2 < len(bands) and bands[j + 2]["tab"] and len(bands[j + 1]["lines"]) == 1)):
+                j += 1
+            grid = _open_grid(bands[k:j + 1], rules) if j > k else None
+            if grid:
+                out.append(grid)
+            k = j + 1
+    return out
+
+
+def _table_lines(words: list[tuple], size: float) -> list[dict]:
+    """Words sorted into printed lines, each cut where the gap is wider than a word space."""
+    lines: list[dict] = []
+    for w in sorted(words, key=lambda w: (w[1] + w[3]) / 2):
+        cy = (w[1] + w[3]) / 2
+        if lines and cy - lines[-1]["cy"] <= 0.55 * size:
+            ln = lines[-1]
+            ln["words"].append(w)
+            ln["cy"] += (cy - ln["cy"]) / len(ln["words"])
+        else:
+            lines.append({"cy": cy, "words": [w]})
+    for ln in lines:
+        ln["words"].sort(key=lambda w: w[0])
+        pieces: list[list[tuple]] = []
+        for w in ln["words"]:
+            if pieces and w[0] - max(v[2] for v in pieces[-1]) < 0.75 * size:
+                pieces[-1].append(w)
+            else:
+                pieces.append([w])
+        ln["pieces"] = pieces
+    return lines
+
+
+def _one_row(lines: list[dict], size: float) -> dict:
+    """The lines of one row as if they were one line: each entry with all of its words."""
+    pieces: list[dict] = []
+    for ln in lines:
+        for words in ln["pieces"]:
+            x0, x1 = min(w[0] for w in words), max(w[2] for w in words)
+            mine = [p for p in pieces if x0 < p["x1"] + 0.5 * size and p["x0"] - 0.5 * size < x1]
+            entry = {"x0": min([x0, *[p["x0"] for p in mine]]), "x1": max([x1, *[p["x1"] for p in mine]]),
+                     "words": [w for p in mine for w in p["words"]] + list(words)}
+            pieces = [p for p in pieces if p not in mine] + [entry]
+    pieces.sort(key=lambda p: p["x0"])
+    return {"cy": sum(ln["cy"] for ln in lines) / len(lines), "words": [w for p in pieces for w in p["words"]],
+            "pieces": [p["words"] for p in pieces]}
+
+
+def _open_grid(bands: list[dict], rules: tuple) -> tuple[int, int, list[dict]] | None:
+    """Rows and columns of a table that has no vertical rules: columns lie where the text of
+    all rows leaves a gap, rows are its lines (an entry that is wrapped stays one row)."""
+    size = max(b["size"] for b in bands)
+    x0, x1 = bands[0]["x0"], bands[0]["x1"]
+    lines = [ln for b in bands for ln in b["lines"]]
+    most = max(len(ln["pieces"]) for ln in lines)
+    if most < 2:
+        return None
+    left = min(w[0] for ln in lines for w in ln["words"])
+    right = max(w[2] for ln in lines for w in ln["words"])
+
+    def gaps(ln: dict) -> list[tuple[float, float]]:
+        ends = [(min(w[0] for w in p), max(w[2] for w in p)) for p in ln["pieces"]]
+        return [(a[1], b[0]) for a, b in zip(ends, ends[1:])]
+
+    # the fullest lines say where columns can be ...
+    full = [gaps(ln) for ln in lines if len(ln["pieces"]) == most]
+    free = full[0]
+    for other in full[1:]:
+        free = [(max(a, c), min(b, d)) for a, b in free for c, d in other if min(b, d) - max(a, c) >= 0.4 * size]
+    # ... the others may have text across a gap (one entry for two columns), but not many of them
+    cols: list[tuple[float, float]] = []
+    for a, b in free:
+        across = beside = 0
+        for ln in sorted(lines, key=lambda ln: -len(ln["pieces"])):  # (titles over two columns last)
+            lo, hi = a, b
+            for w in ln["words"]:
+                if w[2] > lo and w[0] < hi:
+                    lo, hi = (max(lo, w[2]), hi) if (w[0] + w[2]) / 2 < (lo + hi) / 2 else (lo, min(hi, w[0]))
+            if hi - lo < 0.45 * size:
+                across += 1
+            else:
+                a, b = lo, hi
+                beside += any(w[2] <= a + 0.1 for w in ln["words"]) and any(w[0] >= b - 0.1 for w in ln["words"])
+        if beside >= 2 and across <= beside:
+            cols.append((a, b))
+    if not cols:
+        return None
+    bounds = [min(x0, left), *[(a + b) / 2 for a, b in cols], max(x1, right)]
+    n_cols = len(bounds) - 1
+
+    def columns(piece: list[tuple]) -> tuple[int, int]:
+        a, b = min(w[0] for w in piece), max(w[2] for w in piece)
+        hit = [k for k in range(n_cols) if min(b, bounds[k + 1]) - max(a, bounds[k]) > min(0.35 * (b - a), 0.6 * size)]
+        if not hit:
+            hit = [min(range(n_cols), key=lambda k: abs((bounds[k] + bounds[k + 1]) / 2 - (a + b) / 2))]
+        return hit[0], hit[-1] + 1
+
+    rows: list[dict] = []  # {"cy", "y0", "y1", "cells": {first column: [first, end, words]}}
+    for bi, band in enumerate(bands):
+        first = True
+        for ln in band["lines"]:
+            cells: dict[int, list] = {}
+            for piece in ln["pieces"]:
+                a, b = columns(piece)
+                hit = next((k for k, v in cells.items() if v[0] < b and a < v[1]), None)
+                if hit is None:
+                    cells[a] = [a, b, list(piece)]
+                else:
+                    v = cells.pop(hit)
+                    cells[min(a, v[0])] = [min(a, v[0]), max(b, v[1]), v[2] + list(piece)]
+            prev = rows[-1] if rows and not first else None
+            first = False
+            line = {"last": ln["cy"], "cy": [ln["cy"]], "cells": cells, "top": band["y0"], "end": band["y1"]}
+            # a label set at half height beside two rows ("Model" next to a head of two lines)
+            near = 1.05 if len(cells) == 1 else 0.85
+            beside = prev and ln["cy"] - prev["last"] < near * size and not any(
+                v[0] < b and a < v[1] for v in prev["cells"].values() for a, b, _ in cells.values())
+            if beside or (prev and _wraps(prev, line, bi == 0, rules, bounds, size)):
+                for k, (a, b, ws) in cells.items():
+                    if k in prev["cells"]:
+                        prev["cells"][k][2] += ws
+                        prev["cells"][k][1] = max(prev["cells"][k][1], b)
+                    else:
+                        prev["cells"][k] = [a, b, ws]
+                prev["last"] = ln["cy"]
+                prev["cy"].append(ln["cy"])
+            else:
+                rows.append(line)
+    if len(rows) < 3 or n_cols < 2:
+        return None
+    lead = [" ".join(w[4] for w in r["cells"][0][2]) for r in rows[1:] if 0 in r["cells"]]
+    if n_cols <= 3 and lead and sum(1 for t in lead if _LISTING.match(t.split(" ")[0])) >= 0.6 * len(lead):
+        return None  # the numbered lines of an algorithm
+    out: list[dict] = []
+    for i, r in enumerate(rows):
+        before, after = rows[i - 1] if i else None, rows[i + 1] if i + 1 < len(rows) else None
+        ry0 = (before["last"] + r["cy"][0]) / 2 if before and before["top"] == r["top"] else r["top"]
+        ry1 = (r["last"] + after["cy"][0]) / 2 if after and after["top"] == r["top"] else r["end"]
+        k = 0
+        while k < n_cols:
+            v = r["cells"].get(k)
+            end = v[1] if v else k + 1
+            cell = {"row": i, "col": k, "bbox": [bounds[k], ry0, bounds[end], ry1]}
+            if end - k > 1:
+                cell["colspan"] = end - k
+            out.append(cell)
+            k = end
+    return len(rows), n_cols, out
+
+
+def _wraps(prev: dict, line: dict, head: bool, rules: tuple, bounds: list[float], size: float) -> bool:
+    """Is this line of a table the rest of the row above it?"""
+    y0, y1 = prev["last"], line["cy"][0]
+    if any(prev["cy"][0] < y < y1 and min(b, bounds[-1]) - max(a, bounds[0]) > 12 for y, a, b in rules[0]):
+        return False  # a short rule under some of the columns
+    if y1 - y0 > 1.7 * size:
+        return False
+    old, new = prev["cells"], line["cells"]
+    if any(v[1] - v[0] > 1 for v in (*old.values(), *new.values())):
+        return False
+    text = {k: " ".join(w[4] for w in v[2]) for k, v in new.items()}
+    if any(not re.search(r"[^\W\d_]{2}", t) for t in text.values()):
+        return False  # numbers: a record of its own
+    if head:
+        return True
+    if 0 in new and (len(new) == 1 or 0 not in old):
+        # only the name is wrapped ("Long short-term / memory")
+        return len(new) == 1 and 0 in old and text[0][:1].islower()
+    if 0 in new:
+        return False
+    return all(k in old for k in new) and all(
+        t[:1].islower() or not _SENTENCE_END.search(" ".join(w[4] for w in old[k][2])) for k, t in text.items())
+
+
+def _is_chart(cells: list[dict], words: list[tuple]) -> bool:
+    """The grid behind a curve, the lines of a diagram: hardly a word in it. (A form to be
+    filled in has its first row or its first column written.)"""
+    if len(cells) < 8:
+        return False
+    full = {(c["row"], c["col"]) for c in cells if _words_in_bbox(words, c["bbox"])}
+    if len(full) > 0.25 * len(cells):
+        return False
+    head = [c for c in cells if c["row"] == 0]
+    side = [c for c in cells if c["col"] == 0]
+    return not any(len(line) >= 2 and sum((c["row"], c["col"]) in full for c in line) >= 0.8 * len(line) for line in (head, side))
+
+
+def _is_frame(cells: list[dict], n_cols: int, raw_blocks: list[dict]) -> bool:
+    """A table that only frames ordinary text: question number | a page of worked answer.
+
+    As cells, the answer would be one string without its lines, or a picture of the original
+    where it is mostly equations. Its text is better read like any other, cell by cell.
+    """
+    if n_cols > 3 or not cells:
+        return False
+    x_min, x_max = min(c["bbox"][0] for c in cells), max(c["bbox"][2] for c in cells)
+    rows: dict[int, list[dict]] = {}
+    for c in cells:
+        rows.setdefault(c["row"], []).append(c)
+    whole = full = 0.0
+    for mates in rows.values():
+        height = max(c["bbox"][3] for c in mates) - min(c["bbox"][1] for c in mates)
+        whole += height
+        texts = []
+        for c in mates:
+            x0, y0, x1, y1 = c["bbox"]
+            texts.append((c, [ln for rb in raw_blocks for ln in rb["lines"]
+                              if x0 <= (ln["bbox"][0] + ln["bbox"][2]) / 2 <= x1
+                              and y0 <= (ln["bbox"][1] + ln["bbox"][3]) / 2 <= y1]))
+        size = {id(c): sum(len((sp.get("text") or "").strip()) for ln in lines for sp in ln["spans"]) for c, lines in texts}
+        for c, lines in texts:
+            x0, _, x1, _ = c["bbox"]
+            ends: dict[int, float] = {}
+            for ln in lines:
+                at = round((ln["bbox"][1] + ln["bbox"][3]) / 12)
+                ends[at] = max(ends.get(at, 0.0), ln["bbox"][2])
+            if len(ends) < 3:
+                continue
+            body = max((sp["size"] for ln in lines for sp in ln["spans"]), default=10)
+            equations = sum(1 for ln in lines if not _has_words(ln["spans"], body) and any(_is_math_span(sp) for sp in ln["spans"]))
+            # lines that stop well before the border with another one under them: written line by
+            # line, not one entry that is wrapped
+            broken = sum(1 for at in sorted(ends)[:-1] if ends[at] < x0 + 0.8 * (x1 - x0))
+            alone = x1 - x0 >= 0.55 * (x_max - x_min) or all(size[id(m)] <= 8 for m in mates if m is not c)
+            if equations >= 2 or (alone and (size[id(c)] > 350 or broken >= 2)):
+                full += height
+                break
+    return full >= 0.4 * (whole or 1.0)
+
+
+def _by_cells(raw_blocks: list[dict], cells: list[list[float]]) -> list[list[dict]]:
+    """The text blocks sorted into the cells of framing tables; the first group is what is
+    outside of them. A PDF line that reaches over a border is cut there."""
+    groups: list[list[dict]] = [[] for _ in range(len(cells) + 1)]
+
+    def home(b: list[float]) -> int:
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        for i, (x0, y0, x1, y1) in enumerate(cells):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                return i + 1
+        return 0
+
+    for rb in raw_blocks:
+        parts: dict[int, list[dict]] = {}
+        for ln in rb["lines"]:
+            mine: dict[int, list[dict]] = {}
+            last = None
+            for sp in ln["spans"]:
+                k = home(sp["bbox"]) if (sp.get("text") or "").strip() or last is None else last
+                mine.setdefault(k, []).append(sp)
+                last = k
+            for k, spans in mine.items():
+                boxes = [sp["bbox"] for sp in spans if (sp.get("text") or "").strip()]
+                if boxes:
+                    parts.setdefault(k, []).append({**ln, "bbox": _union(boxes), "spans": spans})
+        for k, lines in parts.items():
+            groups[k].append({**rb, "bbox": _union([ln["bbox"] for ln in lines]), "lines": lines, 
+                              **({"cell": k, "margin": cells[k - 1][2] - 6} if k else {})})
+    return groups
+
+
+def _is_drawn(bbox: list[float], rules: tuple, fills: list[tuple]) -> bool:
+    """Does anything on the page draw this table: a rule across most of it, one down most of it,
+    or shaded cells? find_tables also takes the bars of fractions for rules — a derivation of
+    three equations with a few words between them came out as a table of three columns, its
+    sentences cut in two and its fractions gone."""
+    x0, y0, x1, y1 = bbox
+    w, h = max(x1 - x0, 1.0), max(y1 - y0, 1.0)
+    hs, vs = rules
+    if any(y0 - 4 <= y <= y1 + 4 and min(b, x1) - max(a, x0) >= 0.5 * w for y, a, b in hs):
+        return True
+    if any(x0 - 4 <= x <= x1 + 4 and min(b, y1) - max(a, y0) >= 0.5 * h for x, a, b in vs):
+        return True
+    # rules drawn cell by cell with gaps, or cells told apart by their colour
+    across = sum(min(b, x1) - max(a, x0) for y, a, b in hs if y0 - 4 <= y <= y1 + 4 and b - a > 24 and min(b, x1) > max(a, x0))
+    if across >= 1.5 * w:
+        return True
+    area = sum(max(0.0, min(f[2], x1) - max(f[0], x0)) * max(0.0, min(f[3], y1) - max(f[1], y0)) for f in fills)
+    return area >= 0.12 * w * h
+
+
+def _box_edges(page: fitz.Page) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
+    """The sides of rectangles drawn with a line: cells, where each is a box of its own."""
+    hs: list[tuple[float, float, float]] = []
+    vs: list[tuple[float, float, float]] = []
+    try:
+        for dr in page.get_drawings():
+            if "s" not in (dr.get("type") or "") or dr.get("color") is None:
+                continue
+            for it in dr.get("items", []):
+                if it[0] == "re" and it[1].width >= 2 and it[1].height >= 2:
+                    r = it[1]
+                    hs += [(r.y0, r.x0, r.x1), (r.y1, r.x0, r.x1)]
+                    vs += [(r.x0, r.y0, r.y1), (r.x1, r.y0, r.y1)]
+    except Exception:
+        return [], []
+    return hs, vs
+
+
+def _page_fills(page: fitz.Page) -> list[tuple[float, float, float, float]]:
+    """Filled rectangles that are not the page's own ground."""
+    out = []
+    try:
+        for dr in page.get_drawings():
+            if dr.get("fill") is None or min(dr["fill"]) > 0.985:
+                continue
+            for it in dr.get("items", []):
+                if it[0] == "re" and it[1].width > 6 and it[1].height > 6 \
+                        and it[1].width * it[1].height < 0.8 * page.rect.width * page.rect.height:
+                    out.append((it[1].x0, it[1].y0, it[1].x1, it[1].y1))
+    except Exception:
+        return []
+    return out
+
+
+def _tangled(math_runs: list[dict], raw_blocks: list[dict]) -> set[str]:
+    """Formulas whose picture would show words of the text around them. That happens where a PDF
+    gives a line in pieces that cannot be put in order again (MathType in old Word files): cut
+    out of the page, such pictures laid over the translation made it unreadable."""
+    words = [(sp["bbox"], sp.get("text") or "") for rb in raw_blocks for ln in rb["lines"] for sp in ln["spans"]
+             if not sp.get("m") and any(w.lower() not in _OP_NAMES for w in _WORD_RE.findall(sp.get("text") or ""))]
+    bad = set()
+    for m in math_runs:
+        x0, y0, x1, y1 = m["bbox"]
+        for (a, b, c, d), t in words:
+            n = max(1, len(t.strip()))
+            inside = max(0.0, min(c, x1 - 1) - max(a, x0 + 1)) / max(c - a, 1.0) * n
+            mid = (b + d) / 2
+            if inside >= 2.5 and y0 + 0.2 * (y1 - y0) < mid < y1 - 0.2 * (y1 - y0):
+                bad.add(m["id"])
+                break
+    return bad
 
 
 def _cell_style(spans: list[tuple], bbox: list[float]) -> dict:
@@ -1610,25 +2298,33 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
     }
     """
     raw = page.get_text("dict")
-    dedupe_spans = _page_has_dup_glyphs(page)
+    try:
+        glyphs = page.get_text("rawdict")
+    except Exception:
+        glyphs = {}
+    dedupe_spans = _page_has_dup_glyphs(glyphs)
     width, height = page.rect.width, page.rect.height
 
     raw_blocks: list[dict] = []
     images: list[dict] = []
     img_idx = 0
     hidden = _hidden_spans(page)
-    for blk in raw.get("blocks", []):
+    turned: list[dict] = []  # lines that do not run from left to right
+    printed = _Printed()
+    for bi, blk in enumerate(raw.get("blocks", [])):
         if blk.get("type") == 0:
             lines = []
-            for ln in blk.get("lines", []):
+            for li, ln in enumerate(blk.get("lines", [])):
                 spans = []
-                for sp in ln.get("spans", []):
+                for si, sp in enumerate(ln.get("spans", [])):
                     if hidden:
                         o = sp.get("origin", (0, 0))
                         key = ((sp.get("text") or "").strip(), round(o[0]), round(o[1]))
                         if hidden.get(key):
                             hidden[key] -= 1
                             continue  # painted over: not visible on the page
+                    if printed.before(sp.get("text") or "", *sp.get("origin", (0, 0))):
+                        continue
                     spans.append(
                         {
                             "text": _fix_bullets(_fix_text(sp.get("text", ""), dedupe_spans), sp.get("font", "")),
@@ -1638,10 +2334,16 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
                             "color": sp.get("color", 0),
                             "origin": list(sp.get("origin", (0, 0))),
                             "bbox": [round(v, 2) for v in _span_box(sp)],
+                            "ink": _ink(glyphs, bi, li, si, sp.get("text") or ""),
                         }
                     )
                 spans = _absorb_brackets(spans)
                 if not spans:
+                    continue
+                if (ln.get("dir") or (1, 0))[0] < 0.98:
+                    # up the margin, or at an angle: a picture of text, not a line of it
+                    turned.append({"type": 0, "bbox": list(ln["bbox"]), "turned": True,
+                                   "lines": [{"bbox": list(ln["bbox"]), "spans": spans}]})
                     continue
                 boxes = [sp["bbox"] for sp in spans if (sp.get("text") or "").strip()]
                 lines.append({"bbox": _union(boxes) if boxes else list(ln["bbox"]), "spans": spans})
@@ -1681,13 +2383,74 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
 
     _mark_misread_glyphs(raw_blocks)
     _mark_math_fonts(raw_blocks)
-    raw_blocks = _join_split_rows(raw_blocks)
-    raw_blocks = _merge_math_rows(raw_blocks)
+    _mark_equation_editor(raw_blocks)
+    _mark_decimal_points(raw_blocks)
+    found: list[tuple] = []  # (rows, columns, cells) of what is a table
+    frames: list[list[float]] = []  # cells of tables that only frame text
+    rules: tuple = ([], [])
+    words: list[tuple] = []
+    try:
+        try:  # glyph-accurate boxes: math fonts report huge ascenders otherwise
+            words = page.get_text("words", flags=fitz.TEXTFLAGS_WORDS | fitz.TEXT_ACCURATE_BBOXES)
+        except Exception:
+            words = page.get_text("words")  # (x0,y0,x1,y1,word,block,line,word_no)
+        letters = _symbol_letters(raw_blocks)
+        printed = _Printed()
+        words = [(w[0], w[1], w[2], w[3], _fix_bullets(_fix_text(w[4], dedupe_spans).translate(letters), "Wingdings"))
+                 for w in words if not printed.before(w[4], w[0], w[3]) and not any(
+                     t["bbox"][0] - 1 <= (w[0] + w[2]) / 2 <= t["bbox"][2] + 1 and t["bbox"][1] - 1 <= (w[1] + w[3]) / 2 <= t["bbox"][3] + 1
+                     for t in turned)]
+        # find_tables() is by far the slowest step (it indexes every character) — only call it
+        # on pages that draw something a table could be made of
+        candidates = _find_tables(page) if _has_ruling(page) else []
+        rules, fills, edges = _page_rules(page), _page_fills(page), _box_edges(page)
+        drawn = (rules[0] + edges[0], rules[1] + edges[1])
+        for tbl in candidates:
+            if not _is_drawn(list(tbl.bbox), drawn, fills):
+                continue
+            try:
+                n_rows, n_cols, cells = _normalize_table(tbl, words)
+                n_rows, cells = _merge_wrapped_rows(cells, n_rows, rules, words)
+                n_rows, cells = _split_by_partial_rules(cells, n_rows, rules)
+            except Exception:
+                continue
+            if cells and not _is_chart(cells, words):
+                found.append((n_rows, n_cols, cells))
+        for n_rows, n_cols, cells in _open_tables(rules, words, raw_blocks):
+            box = _union([c["bbox"] for c in cells])
+            over = [f for f in found if _overlap(_union([c["bbox"] for c in f[2]]), box) > 0]
+            tall = box[3] - box[1]
+            # a grid with its borders is right as it is — but a line or two down a table of
+            # thirteen columns are not its columns
+            if any(1 < f[1] and n_cols < max(f[1] + 2, 1.6 * f[1])
+                   and max(c["bbox"][3] for c in f[2]) - min(c["bbox"][1] for c in f[2]) >= 0.5 * tall for f in over):
+                continue
+            down = [x for x, a, b in drawn[1] if box[0] + 6 < x < box[2] - 6 and min(b, box[3]) - max(a, box[1]) > 0.3 * tall]
+            if not over and (len(down) >= n_cols or any(
+                    w[0] < x - 1 and w[2] > x + 1 and box[1] < (w[1] + w[3]) / 2 < box[3] for x in down for w in words)):
+                continue  # drawn as something else
+            # (or only its shaded head was seen as a table)
+            found = [f for f in found if f not in over] + [(n_rows, n_cols, cells)]
+        framing = [f for f in found if _is_frame(f[2], f[1], raw_blocks)]
+        frames = [list(c["bbox"]) for f in framing for c in f[2]]
+        found = [f for f in found if f not in framing]
+    except Exception:
+        found, frames = [], []
+    pieces = _by_cells(raw_blocks, frames) if frames else [raw_blocks]
+    raw_blocks = []
+    for piece in pieces:
+        cell, margin = (piece[0].get("cell"), piece[0].get("margin")) if piece else (None, None)
+        piece = _join_split_rows(piece)
+        _mark_scripts(piece)
+        piece = _merge_math_rows(piece)
+        raw_blocks += [{**rb, "cell": cell, "margin": margin} for rb in piece] if cell else piece
     math_runs = _assign_math_runs(raw_blocks, [0])
     try:
         _refine_run_boxes(page, raw_blocks, math_runs)
+        _clear_of_text(raw_blocks, math_runs, rules[0])
     except Exception:
         pass  # keep the text-based boxes
+    tangled = _tangled(math_runs, raw_blocks)
     sup_fixes = _plain_superscripts(raw_blocks)
     # where each formula's pieces are, for the placeholders of table cells
     run_marks = [(tuple(sp["bbox"]), sp["m"]) for blk in raw_blocks for ln in blk["lines"]
@@ -1699,26 +2462,7 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
 
     tables: list[dict] = []
     try:
-        dedupe = dedupe_spans
-        try:  # glyph-accurate boxes: math fonts report huge ascenders otherwise
-            words = page.get_text("words", flags=fitz.TEXTFLAGS_WORDS | fitz.TEXT_ACCURATE_BBOXES)
-        except Exception:
-            words = page.get_text("words")  # (x0,y0,x1,y1,word,block,line,word_no)
-        words = [(w[0], w[1], w[2], w[3], _fix_text(w[4], dedupe)) for w in words]
-        # find_tables() is by far the slowest step (it indexes every character and,
-        # with pymupdf_layout installed, runs an ONNX model) — only call it on
-        # pages that can contain a table at all
-        finder = page.find_tables() if (_has_ruling(page) or _has_columns(raw_blocks)) else None
-        rules = _page_rules(page) if finder and finder.tables else ([], [])
-        for tbl in (finder.tables if finder else []):
-            try:
-                n_rows, n_cols, cells = _normalize_table(tbl, words)
-                n_rows, cells = _merge_wrapped_rows(cells, n_rows, rules, words)
-                n_rows, cells = _split_by_partial_rules(cells, n_rows, rules)
-            except Exception:
-                n_rows, n_cols, cells = 0, 0, []
-            if not cells:
-                continue
+        for n_rows, n_cols, cells in found:
             def sup_fix(cell: dict, text: str) -> str:
                 for sb, tail, plain, sup in sup_fixes:  # "10" + raised "5" came out of the words as "105"
                     if cell["bbox"][0] <= (sb[0] + sb[2]) / 2 <= cell["bbox"][2] \
@@ -1755,6 +2499,9 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
                         if x0 - 1 <= (m["bbox"][0] + m["bbox"][2]) / 2 <= x1 + 1
                         and y0 - 1 <= (m["bbox"][1] + m["bbox"][3]) / 2 <= y1 + 1
                     ]
+                    if any(m["id"] in tangled for m in inside):
+                        cell["math"] = True
+                        continue
                     inside.sort(key=lambda m: (round(m["baseline"]), m["bbox"][0]))
                     for m in inside:  # keep the crop off the cell borders
                         mb = m["bbox"]
@@ -1767,15 +2514,14 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
                     if ph:
                         cell["ph"] = ph
                         cell["math_ids"] = [m["id"] for m in inside if "{{" + m["id"] + "}}" in ph]
+            for cell in cells:  # letters no font table explains: shown from the page
+                if _PUA_RE.search(cell.get("ph") or cell["text"]):
+                    cell["math"] = True
             if not any(c["text"] for c in cells):
                 continue
             tables.append(
                 {
-                    # merged rows can reach past what find_tables saw (the last wrapped line)
-                    "bbox": [min(tbl.bbox[0], min(c["bbox"][0] for c in cells)),
-                             min(tbl.bbox[1], min(c["bbox"][1] for c in cells)),
-                             max(tbl.bbox[2], max(c["bbox"][2] for c in cells)),
-                             max(tbl.bbox[3], max(c["bbox"][3] for c in cells))],
+                    "bbox": _union([c["bbox"] for c in cells]),
                     "n_rows": n_rows,
                     "n_cols": n_cols,
                     "cells": cells,
@@ -1788,8 +2534,9 @@ def extract_page(page: fitz.Page, img_dir: Path | None = None) -> dict:
         "ver": EXTRACT_VER,
         "width": width,
         "height": height,
-        "raw_blocks": raw_blocks,
+        "raw_blocks": raw_blocks + turned,
         "images": images,
         "tables": tables,
         "math_runs": math_runs,
+        "tangled": sorted(tangled),
     }

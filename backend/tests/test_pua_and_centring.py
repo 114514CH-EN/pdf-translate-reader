@@ -32,6 +32,8 @@ def test_private_use_math_letters_become_formula_runs():
     norm = next(x for x in b if x["text"].startswith("Next work"))
     ph = norm["meta"]["ph"]
     assert ph.startswith("Next work out {{m2}} as well.")
+    # (the lines of the fixture stand apart: a paragraph each)
+    ph = "\n".join(x["meta"].get("ph") or x["text"] for x in b)
     # a whole math-italic word, one of whose letters is remapped, is one formula
     assert "The score {{m3}}(d) compares {{m4}}(d) with itself." in ph
     assert not re.search("[\uE000-\uF8FF]", ph)
@@ -184,11 +186,11 @@ def test_stacked_scripts_are_formulas_and_lone_superscripts_stay_up():
     ph = next(b["meta"]["ph"] for b in build_blocks(page, 1) if "Find the new points" in b["text"])
     line = ph[ph.index("Find the new points"):].split("\n")
     assert re.fullmatch(r"Find the new points \{\{m\d+\}\} and \{\{m\d+\}\} from \{\{m\d+\}\} and \{\{m\d+\}\}, after one step\.", line[0])
-    m = re.fullmatch(r"The error of C\{\{(m\d+)\}\} is \{\{m\d+\}\} long\.", line[1])
+    # a letter with a script is a formula together with it, so the script stays where it belongs
+    m = re.fullmatch(r"The error of \{\{(m\d+)\}\} is \{\{m\d+\}\} long\.", line[1])
     assert m
-    sup = next(r for r in page["math_runs"] if r["id"] == m.group(1))
-    # aligned on the text's baseline: the crop sits above it, like the superscript it is
-    assert sup["bbox"][3] <= sup["baseline"]
+    run = next(r for r in page["math_runs"] if r["id"] == m.group(1))
+    assert run["text"] == "C0" and run["bbox"][1] < run["baseline"] < run["bbox"][3]
 
 
 def _sp(text, x0, x1, base, size=10.0, font="Demo-Roman"):

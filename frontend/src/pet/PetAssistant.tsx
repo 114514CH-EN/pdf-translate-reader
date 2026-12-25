@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { Icon } from '../components/Icon';
-import { Markdown } from '../components/Markdown';
+import { InlineMarkdown, Markdown } from '../components/Markdown';
 import { useChatStore } from '../stores/chat';
 import { useDocStore } from '../stores/doc';
 import { useHighlightStore } from '../stores/highlights';
@@ -1940,6 +1940,7 @@ export function PetAssistant() {
   // ---- showing something on the page: it goes there itself, the block lights up ----
   const guideTimer = useRef(0);
   /** Stand by a block of text. In the other pane when both are open: it must not stand on what is being read. */
+  const readingNow = useRef(false);
   const standBy = useCallback(
     (id: string, pane: 'src' | 'tgt', by: 'show' | 'read'): boolean => {
       if (presenceRef.current !== 'normal' || !climbsRef.current || dragRef.current) return false;
@@ -1950,10 +1951,14 @@ export function PetAssistant() {
       const e = edgeOf(ledge, GROUND, tallRef.current / 2);
       if (!e) return false;
       const cx = Math.max(e.x0 + sizeRef.current * 0.3, e.x1 - sizeRef.current * 0.42);
-      leapOnto(ledge, (cx - e.left) / e.width, 'duty', () => setHeading('left'));
+      leapOnto(ledge, (cx - e.left) / e.width, 'duty', () => {
+        setHeading('left');
+        // the reading ended while it was in the air: nothing to stand by any more
+        if (by === 'read' && !readingNow.current) window.setTimeout(() => leapDown(floorX(posRef.current.x)), 80);
+      });
       return true;
     },
-    [leapOnto],
+    [floorX, leapDown, leapOnto],
   );
   /** Where a term stands in the document: go there, and say what it is. */
   const showTerm = useCallback(
@@ -2030,6 +2035,7 @@ export function PetAssistant() {
   const standTimer = useRef(0);
   const onAloudEnd = (e: AloudEnd) => {
     window.clearTimeout(standTimer.current);
+    readingNow.current = false;
     if (perch.current?.by === 'duty') leapDown(floorX(posRef.current.x));
     if (e.why === 'done') {
       feel('happy');
@@ -2055,6 +2061,7 @@ export function PetAssistant() {
     end: onAloudEnd,
     passage: (p, which) => {
       if (!p.id) return;
+      readingNow.current = true;
       const id = p.id;
       const { panes, paged, mode, editMode } = useViewStore.getState();
       const pane = panes === 'both' ? which : panes;
@@ -2922,7 +2929,7 @@ export function PetAssistant() {
                   <div className="pet-chips" style={{ padding: 0 }}>
                     {questions.slice(0, 4).map((q) => (
                       <button key={q} type="button" className="pet-chip-btn" disabled={streaming} onClick={() => void doSend(q)}>
-                        {q}
+                        <InlineMarkdown text={q} />
                       </button>
                     ))}
                   </div>

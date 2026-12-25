@@ -209,6 +209,48 @@ def render_original(doc_dir: Path, pdf_path: Path, page_no: int) -> Path:
     return out
 
 
+# sizes a page is drawn at for the pictures of its formulas: one drawn at twice the size and
+# shrunk by the browser loses its thinnest strokes ("=" came out as "−")
+CROP_SCALES = (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)
+
+
+def _has_ground(page: fitz.Page) -> bool:
+    """Coloured areas or pictures behind the text: they must keep their exact shade."""
+    try:
+        if page.get_images():
+            return True
+        for d in page.get_cdrawings():
+            fill, rect = d.get("fill"), d.get("rect")
+            if fill and rect and min(fill) < 0.985 and (rect[2] - rect[0]) * (rect[3] - rect[1]) > 200:
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def render_crops(doc_dir: Path, pdf_path: Path, page_no: int, scale: float) -> Path:
+    """The page at the size it is read at, its strokes a little stronger the smaller it is."""
+    if scale not in CROP_SCALES:
+        raise ValueError(scale)
+    base = orig_path(doc_dir, page_no)
+    if _photo_of(base).exists():
+        return _photo_of(base)
+    out = base.with_name(f"crops_{page_no:04d}_{round(scale * 100)}_v{ASSET_VER}.png")
+    if out.exists():
+        return out
+    with fitz.open(pdf_path) as pdf:
+        page = pdf.load_page(page_no - 1)
+        if is_photo(page):
+            return render_original(doc_dir, pdf_path, page_no)
+        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False, annots=False)
+        if not _has_ground(page):
+            pix.gamma_with(1.25 if scale < 2 else 1.1)
+        tmp = _tmp_for(out)
+        pix.save(str(tmp))
+    _publish(tmp, out)
+    return out
+
+
 THUMB_WIDTH = 180  # px: the 缩略图 panel, and what the original pane shows until a page is drawn
 
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
 
 /** must equal backend/app/config.py APP_VERSION */
-const EXPECTED_BACKEND = '2026.12.24-4';
+const EXPECTED_BACKEND = '2026.12.25-1';
 import HomeView from './components/HomeView';
 import { api } from './api/client';
 import { DocumentTabs } from './components/DocumentTabs';
@@ -23,6 +23,7 @@ import { PagedReader } from './components/PagedReader';
 import { KeepPlace } from './hooks/useKeepPlace';
 import { turnPage } from './lib/turn';
 import { JobsProgressBanner } from './components/JobsProgressBanner';
+import { MissingBanner } from './components/MissingBanner';
 import { ScanBanner } from './components/ScanBanner';
 import { useScanStore } from './stores/scan';
 import { UploadDropZone } from './components/UploadDropZone';
@@ -464,6 +465,7 @@ export default function App() {
         )}
         {job && activeId && <JobsProgressBanner docId={activeId} />}
         {activeId && !homeOpen && <ScanBanner docId={String(activeId)} />}
+        {activeId && !homeOpen && upgrading === 0 && <MissingBanner key={String(activeId)} docId={String(activeId)} />}
 
         {/* the home page lies over all of this, which stays as it is underneath */}
         <div className="desk">

@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 from ..db import get_db
-from . import code_blocks, prompts
+from . import carry, code_blocks, prompts
 from .glossary_scope import FOR_DOC, RANK
 from .llm_client import ModelReplyError, chat_completion, explain_error, is_hopeless
 from .sentence_split import join_units, sentence_units
@@ -132,6 +132,7 @@ def select_blocks(doc_id: int, scope: str, page_no: int | None, block_ids: list[
         if edited_src and d["type"] not in ("table", "code"):
             d["src"] = d["text"] = edited_src
         d["placeholders"] = PH_RE.findall(d["src"])
+        d["keep"] = meta.get("keep")
         out.append(d)
     return out
 
@@ -182,6 +183,28 @@ def left_in_english(src: str, tgt: str, lang: str) -> bool:
         if len(_PROSE_WORD.findall(run)) >= 4 and run in low:
             return True
     return False
+
+
+def cut_short(src: str, tgt: str, lang: str) -> bool:
+    """A long text came back as a fraction of itself: the model summed it up or stopped early.
+    (An English word usually becomes 1.5 to 2 Chinese characters.)"""
+    words = len(_PROSE_WORD.findall(_NOISE.sub(" ", src or "")))
+    if words < 20:
+        return False
+    out = _NOISE.sub(" ", tgt or "")
+    if _is_cjk_target(lang):
+        return len(_CJK.findall(out)) + len(_PROSE_WORD.findall(out)) < 0.55 * words
+    return len(re.findall(r"\w{2,}", out)) < 0.35 * words
+
+
+_DOTS = re.compile(r"(?:[。.]\s*){3,}")
+
+
+def tidy(text: str, lang: str) -> str:
+    """Small things models get wrong however they are asked."""
+    if (lang or "").startswith("zh"):
+        text = _DOTS.sub(lambda m: "……" if "。" in m.group(0) else m.group(0), text)
+    return text
 
 
 def repair_placeholders(text: str, expected: list[str]) -> str:
@@ -247,9 +270,15 @@ def _prev_digests(doc_id: int, lang: str, before_block_id: int, n: int = 3) -> l
 
 def plan_blocks(doc_id: int, scope: str, params: dict, target_lang: str, model: str,
                 glossary_rev: int) -> tuple[list[dict], list[dict], int]:
-    """(all blocks in scope, blocks that need a model call, blocks already done)."""
+    """(all blocks in scope, blocks that need a model call, blocks already done).
+
+    ``only_missing``: what has a translation keeps it, whatever model or glossary it was made
+    with; only blocks without one, or with one an update could not fit to them, are done.
+    A block that is shown as printed (meta.keep) is marked ``verbatim``, unless it was asked
+    for by itself."""
     force = bool(params.get("force"))
     overwrite_edits = bool(params.get("overwrite_edits"))
+    only_missing = bool(params.get("only_missing"))
     blocks = select_blocks(doc_id, scope, params.get("page_no"), params.get("block_ids"))
     todo: list[dict] = []
     done_count = 0
@@ -257,6 +286,14 @@ def plan_blocks(doc_id: int, scope: str, params: dict, target_lang: str, model: 
         if b["text"].strip() == "":
             done_count += 1
         elif b["edited"] and not overwrite_edits:
+            done_count += 1
+        elif b["keep"] and scope != "blocks":
+            b["verbatim"] = not b["translation"]
+            done_count += 1
+        elif only_missing and b["translation"] and b["cache_key"] != carry.STALE:
+            done_count += 1
+        elif only_missing and b["type"] != "code" and not has_words(b["src"]):
+            b["verbatim"] = True
             done_count += 1
         elif b["type"] == "code" and not force and code_blocks.translation_fits(b["text"], b["translation"], b["meta"]):
             done_count += 1  # code parts unchanged: any model is fine for the comments
@@ -302,6 +339,9 @@ async def run_translate_job(job_id: int, doc_id: int, params: dict) -> None:
         target_lang = doc["target_lang"] or target_lang
 
     blocks, todo, done_count = plan_blocks(doc_id, scope, params, target_lang, model, glossary_rev)
+    for b in blocks:
+        if b.get("verbatim"):
+            _store_translation(b, b["text"] if b["keep"] == "refs" else b["src"], target_lang, model, glossary_rev)
     # code listings: only the comments go to the model; a listing without any is kept as is
     no_comments = []
     for b in todo:
@@ -400,9 +440,16 @@ def _store_batch(job_id, batch, results, failed_ids, done_count, target_lang, mo
 
 
 async def _translate_batch(
-    doc_id: int, doc, batch: list[dict], target_lang: str, model: str, glossary_rev: int, cfg: dict
+    doc_id: int, doc, batch: list[dict], target_lang: str, model: str, glossary_rev: int, cfg: dict, depth: int = 0
 ) -> dict[int, tuple[str, list[tuple[str, str]] | None]]:
-    """Translate one batch → {block_id: (translation, [(src_sentence, tgt_sentence)] | None)}."""
+    """Translate one batch → {block_id: (translation, [(src_sentence, tgt_sentence)] | None)}.
+
+    What the model left out of its answer (it forgot an entry, or the answer broke off) is
+    asked for again by itself; a batch it cannot answer at all is tried in two halves."""
+
+    async def again(part: list[dict]) -> dict:
+        return await _translate_batch(doc_id, doc, part, target_lang, model, glossary_rev, cfg, depth + 1)
+
     texts = "\n".join(b["src"] for b in batch)
     terms = _glossary_for_batch(doc_id, texts)
     first = batch[0]
@@ -430,16 +477,23 @@ async def _translate_batch(
         async with SEM:
             content = await chat_completion(cfg, messages, temperature=0.0)
         parsed = prompts.parse_translation_items(content, ids)
+        if not parsed and len(batch) > 1 and depth < 2 and content.strip():
+            half = (len(batch) + 1) // 2
+            answers = [await _settled(again(part)) for part in (batch[:half], batch[half:])]
+            errors = [a for a in answers if isinstance(a, BaseException)]
+            if len(errors) == 2:
+                raise errors[0]
+            return {k: v for a in answers if isinstance(a, dict) for k, v in a.items()}
         if not parsed:
             raise ModelReplyError(
                 "模型返回了空内容，请重试或换一个模型" if not content.strip()
                 else "模型没有按要求的格式返回译文，请重试或换一个模型"
             )
 
-    # items the model (partly) left in English, or whose formula placeholders it lost,
-    # moved into the wrong count or invented, get one more, explicit try
+    # items the model (partly) left in English, cut short, or whose formula placeholders it
+    # lost, moved into the wrong count or invented, get one more, explicit try
     def _bad(b, item):
-        return _item_left_english(b, item, target_lang) or _item_ph_wrong(b, item)
+        return _item_left_english(b, item, target_lang) or _item_ph_wrong(b, item) or _item_cut_short(b, item, target_lang)
 
     stale = [b for b in batch if b["type"] != "code" and _bad(b, parsed.get(b["id"]))]
     if stale:
@@ -452,6 +506,12 @@ async def _translate_batch(
                 f"Blocks {', '.join(eng)} still contain untranslated English. Translate them COMPLETELY into "
                 f"{prompts.TARGET_NAMES.get(target_lang, target_lang)} — every sentence, including short trailing "
                 "phrases — keeping numbers and code as they are."
+            )
+        short = [str(b["id"]) for b in stale if _item_cut_short(b, parsed.get(b["id"]), target_lang)]
+        if short:
+            notes.append(
+                f"Blocks {', '.join(short)} came back much shorter than their source: parts of the text are missing. "
+                "Translate them again completely, sentence by sentence, without summarising."
             )
         for b in phs:
             want = " ".join(PH_RE.findall(b["src"]))
@@ -475,6 +535,11 @@ async def _translate_batch(
             pass  # keep the first answer (placeholders are then repaired below)
 
     out: dict[int, tuple[str, list[tuple[str, str]] | None]] = {}
+    left_out = [b for b in batch if not parsed.get(b["id"])]
+    if left_out and depth < 2:
+        more = await _settled(again(left_out))
+        if isinstance(more, dict):
+            out.update(more)
     for b in batch:
         item = parsed.get(b["id"])
         if not item:
@@ -491,16 +556,41 @@ async def _translate_batch(
                 out[b["id"]] = (code_blocks.rebuild(b["text"], b["meta"], [str(x) for x in sents]), None)
             continue
         if sents and units and len(sents) == len(units):
-            sents = [repair_placeholders(x, PH_RE.findall(u)) for x, u in zip(sents, units)]
+            sents = [repair_placeholders(tidy(_same_number(u, x), target_lang), PH_RE.findall(u)) for x, u in zip(sents, units)]
             out[b["id"]] = (join_units(b["segs"], sents, target_lang), list(zip(units, sents)))
         elif sents:  # count mismatch: keep the text, drop the alignment
             text = item.get("translation") or join_units([0] * len(sents), sents, target_lang)
-            out[b["id"]] = (repair_placeholders(text, ph), None)
+            out[b["id"]] = (repair_placeholders(tidy(text, target_lang), ph), None)
         elif item.get("translation") is not None:
-            text = repair_placeholders(item["translation"], ph)
+            text = repair_placeholders(tidy(item["translation"], target_lang), ph)
             pairs = [(b["single_unit"], text.strip())] if b.get("single_unit") else None
             out[b["id"]] = (text, pairs)
     return out
+
+
+async def _settled(call):
+    """Its result, or the error it ended in."""
+    try:
+        return await call
+    except Exception as e:  # noqa: BLE001 — judged by the caller
+        return e
+
+
+def _same_number(src: str, tgt: str) -> str:
+    """"[1] …" that is an entry of a list of references keeps the number a label would lose."""
+    m = re.match(r"\[\d+\]\s*", src)
+    return m.group(0) + tgt if m and tgt and not tgt.startswith("[") else tgt
+
+
+def _item_cut_short(b: dict, item: dict | None, lang: str) -> bool:
+    if not item or b["type"] == "code":
+        return False
+    sents = item.get("sentences")
+    units = b.get("units")
+    if sents and units and len(sents) == len(units) and any(has_words(u) and not str(x).strip() for u, x in zip(units, sents)):
+        return True  # a sentence came back empty
+    text = " ".join(str(x) for x in sents) if sents else item.get("translation") or ""
+    return cut_short(b["src"], text, lang)
 
 
 def _item_ph_wrong(b: dict, item: dict | None) -> bool:

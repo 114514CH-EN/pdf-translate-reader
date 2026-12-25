@@ -25,11 +25,16 @@ def build_translation_messages(
 ) -> list[dict]:
     tgt = TARGET_NAMES.get(target_lang, target_lang)
     sys_lines = [
-        f"You are a professional translator rendering a document from English into {tgt}.",
+        f"You are a professional translator rendering a document into {tgt}.",
         f"Document title: {doc_title!r}. Domain: {domain_guess or 'general'}.",
         f"Style: {STYLE_NAMES.get(style, style)}. Use domain-appropriate terminology (contextual, not dictionary-literal).",
         "Preserve the Markdown structure exactly: keep heading levels, list markers, and table pipes/cell-by-cell content.",
         "Translate ONLY the text content; do not add, drop or reorder items. Keep math symbols, code and numbers as-is.",
+        "Translate every block COMPLETELY, down to its last clause; never summarise, shorten or skip a sentence. "
+        "Citations such as [38] or [2, 19] belong to the text and stay where they are.",
+        "Blocks of type=heading are titles: translate all of their words, briefly and without a full stop at the end.",
+        *(["Address the reader as 你 throughout, never 您. Use full-width Chinese punctuation in Chinese sentences "
+           "and write an ellipsis as ……."] if target_lang.startswith("zh") else []),
         "Tokens like {{m3}} are FORMULA PLACEHOLDERS: copy each one verbatim exactly once, at the grammatically "
         "correct position in the translation; never translate, alter, drop or invent them.",
         "Variables, symbols and units written in the text (x, y, A, R1, Vin, f_c, kΩ, dB, Hz, 10 nF) and labels of "
@@ -97,15 +102,39 @@ def _load_json_obj(content: str):
     return None
 
 
+def _salvage_items(content: str) -> list[dict]:
+    """The complete entries of a reply that broke off (too long) or has one bad entry in it."""
+    dec = json.JSONDecoder(strict=False)
+    out: list[dict] = []
+    pos = 0
+    for m in re.finditer(r'\{\s*"(?:id|translation|sentences)"\s*:', content or ""):
+        if m.start() < pos:
+            continue
+        try:
+            item, pos = dec.raw_decode(content, m.start())
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            out.append(item)
+    return out
+
+
+def _unlabel(sents: list[str]) -> list[str]:
+    """Without the "[3]" in front of the third sentence, if the model copied it. (Any other
+    number in brackets is a citation and belongs to the text.)"""
+    return [re.sub(rf"^\[{i + 1}\]\s*", "", x) for i, x in enumerate(sents)]
+
+
 def parse_translation_items(content: str, expected_ids: list[int]) -> dict[int, dict]:
     """{id: {"translation": str|None, "sentences": list[str]|None}} from model output."""
     data = _load_json_obj(content)
     out: dict[int, dict] = {}
-    if not isinstance(data, dict):
-        return out
-    items = data.get("translations")
-    if items is None and "id" in data:
-        items = [data]
+    if isinstance(data, dict):
+        items = data.get("translations")
+        if items is None and "id" in data:
+            items = [data]
+    else:
+        items = data if isinstance(data, list) else _salvage_items(content)
     for it in items or []:
         if not isinstance(it, dict) or "id" not in it:
             continue
@@ -115,7 +144,7 @@ def parse_translation_items(content: str, expected_ids: list[int]) -> dict[int, 
             continue
         sents = it.get("sentences")
         if isinstance(sents, list) and sents and all(isinstance(x, str) for x in sents):
-            out[bid] = {"translation": it.get("translation"), "sentences": [re.sub(r"^\[\d+\]\s*", "", x) for x in sents]}
+            out[bid] = {"translation": it.get("translation"), "sentences": _unlabel(sents)}
         elif isinstance(it.get("translation"), str):
             out[bid] = {"translation": it["translation"], "sentences": None}
     return out

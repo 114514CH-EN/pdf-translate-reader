@@ -14,12 +14,13 @@ from fastapi.concurrency import run_in_threadpool
 
 from ..config import UPLOAD_DIR
 from ..db import get_db, rows_to_dicts
-from ..services import ocr, scan, scan_job
+from ..services import carry, ocr, scan, scan_job, translate_worker
 from ..services.convert import OFFICE_EXT, SIMPLE, SLIDE_EXT, ConvertError, office_to_pdf
 from ..services.courses import guess_week
 from ..services.extract import EXTRACT_VER, extract_page, restore_placeholders
-from ..services.page_store import insert_blocks
+from ..services.page_store import insert_blocks, mark_references
 from ..services.prompts import TARGET_NAMES
+from ..services.sentence_split import join_units, sentence_units
 from ..services.settings_store import load_settings
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -474,6 +475,7 @@ def _extract_document(doc_id: int, pdf_path: Path, db=None) -> None:
             )
             page_id = cur.lastrowid
             insert_blocks(db, doc_id, page_id, page_no + 1, payload)
+        mark_references(db, doc_id)
         db.execute(
             "UPDATE documents SET page_count=?, updated_at=datetime('now') WHERE id=?",
             (doc.page_count, doc_id),
@@ -485,7 +487,7 @@ def _extract_document(doc_id: int, pdf_path: Path, db=None) -> None:
 def _norm(text: str) -> str:
     from ..services.extract import _MATH_DUP
 
-    return " ".join(_MATH_DUP.sub(r"\1", text or "").split()).lower()
+    return " ".join(_MATH_DUP.sub(r"\1", text or "").translate(carry._SUBS).split()).lower()
 
 
 def reextract_document(doc_id: int) -> int:
@@ -513,6 +515,13 @@ def _reextract_document(doc_id: int) -> int:
         old_notes = db.execute(
             "SELECT id, block_id FROM notes WHERE doc_id=? AND block_id IS NOT NULL", (doc_id,)
         ).fetchall()
+        old_pairs: dict[int, list[tuple[str, str, int]]] = {}
+        for r in db.execute(
+            "SELECT s.block_id, s.src_text, s.tgt_text, s.edited FROM sentences s JOIN blocks b ON b.id=s.block_id"
+            " WHERE b.doc_id=? ORDER BY s.block_id, s.idx", (doc_id,)
+        ):
+            old_pairs.setdefault(r["block_id"], []).append((r["src_text"], r["tgt_text"], r["edited"]))
+        lang = db.execute("SELECT target_lang FROM documents WHERE id=?", (doc_id,)).fetchone()[0] or "zh"
         old_runs = _page_runs(db, doc_id)
         # text boxes the reader added themselves are not in the PDF: carry them across
         own = [dict(r) for r in db.execute("SELECT * FROM blocks WHERE doc_id=? AND meta_json LIKE '%\"user\"%'", (doc_id,))]
@@ -557,11 +566,13 @@ def _reextract_document(doc_id: int) -> int:
                 remap[old_id] = free.pop(0)
         kept = 0
         remap_notes: dict[int, int] = {}
-        # blocks that were split by the new extractor (heading ⇥ "[20 marks]",
-        # formula line + paragraph): split the old translation line-wise
-        split_assign: dict[tuple[int, str], dict[int, str]] = {}
+        # blocks that are several now: paragraphs told apart, a heading ⇥ "[20 marks]", a formula
+        # line and the text around it. Their translation is taken apart the same way.
+        new_runs = _page_runs(db, doc_id)
+        # block and language → {new block: (text, sentence pairs or None, certain)}
+        split_assign: dict[tuple[int, str], dict[int, tuple[str, list | None, bool]]] = {}
         new_rows = db.execute(
-            "SELECT id, page_no, type, text, bbox_json FROM blocks WHERE doc_id=?", (doc_id,)
+            "SELECT id, page_no, type, text, bbox_json, meta_json FROM blocks WHERE doc_id=?", (doc_id,)
         ).fetchall()
         mapped_new = set(remap.values())
         by_page_new: dict[int, list] = {}
@@ -571,40 +582,47 @@ def _reextract_document(doc_id: int) -> int:
                 by_page_new.setdefault(r["page_no"], []).append((round(bb[1] / 4), bb[0], r))
         for lst in by_page_new.values():
             lst.sort(key=lambda x: (x[0], x[1]))
-        compact = lambda t: "".join(_norm(t).split())  # noqa: E731
+        compact = carry.compact
+
+        def with_ph(r) -> str:
+            return json.loads(r["meta_json"] or "{}").get("ph") or r["text"]
+
         for t in old_trans:
             if t["block_id"] in remap:
                 continue
             page_no, _typ, old_norm = old_blocks.get(t["block_id"], (None, None, ""))
             cands = [x[2] for x in by_page_new.get(page_no, [])]
-            target = compact(old_norm)
-            for i in range(len(cands)):
-                acc = ""
-                # up to 10 pieces: a list the old extractor kept as one paragraph
-                # ("o Alphabet size\no H(x)\n…") is now one block per item
-                for k in range(i, min(i + 10, len(cands))):
-                    acc += compact(cands[k]["text"])
-                    if acc == target and k > i:
-                        group = cands[i:k + 1]
-                        lines = [ln for ln in t["text"].split("\n")]
-                        texts = [g for g in group if g["type"] != "formula"]
-                        out: dict[int, str] = {}
-                        for g in group:
-                            if g["type"] == "formula":
-                                if lines and compact(lines[0]) == compact(g["text"]):
-                                    lines.pop(0)
-                                continue
-                            if g is texts[-1]:
-                                out[g["id"]] = "\n".join(lines).strip()
-                            elif lines:
-                                out[g["id"]] = lines.pop(0).strip()
-                        if all(out.values()) and out:
-                            split_assign[(t["block_id"], t["lang"])] = out
-                        break
-                    if len(acc) >= len(target):
-                        break
-                if (t["block_id"], t["lang"]) in split_assign:
-                    break
+            group = _pieces(cands, compact(old_norm))
+            if not group:
+                continue
+            texts = [g for g in group if g["type"] != "formula"]
+            if not texts:
+                continue
+            remap_notes[t["block_id"]] = texts[0]["id"]
+            lines = [ln for ln in t["text"].split("\n") if ln.strip()]
+            for g in group:  # a formula that stood on a line of its own
+                if g["type"] == "formula" and lines and compact(lines[0]) == compact(g["text"]):
+                    lines.pop(0)
+            out: dict[int, tuple[str, list | None, bool]] = {}
+            pairs = old_pairs.get(t["block_id"]) if t["lang"] == lang else None
+            if len(texts) == 1:
+                out = {texts[0]["id"]: ("\n".join(lines).strip(), None, True)}
+            elif pairs:
+                cut = carry.by_pairs([with_old_ids(with_ph(g), old_runs, new_runs, page_no) for g in texts],
+                                     [(a, b) for a, b, _ in pairs])
+                if cut:
+                    for g, mine in zip(texts, cut):
+                        segs = [seg for seg, _ in sentence_units(with_ph(g))]
+                        segs = segs if len(segs) == len(mine) else [0] * len(mine)
+                        out[g["id"]] = (join_units(segs, [b for _, b in mine], lang), mine, True)
+            if not out and len(lines) == len(texts):
+                out = {g["id"]: (ln.strip(), None, True) for g, ln in zip(texts, lines)}
+            if not out:
+                fit = carry.by_fit([with_old_ids(with_ph(g), old_runs, new_runs, page_no) for g in texts], t["text"])
+                if fit:
+                    out = {g["id"]: (text, None, fit[1]) for g, text in zip(texts, fit[0])}
+            if out and all(v[0] for v in out.values()):
+                split_assign[(t["block_id"], t["lang"])] = out
         # blocks the old extractor had split but the new one keeps together
         # (e.g. a mostly-bold body line): join the old translations
         assigned_new = mapped_new | {nb for d in split_assign.values() for nb in d}
@@ -653,13 +671,26 @@ def _reextract_document(doc_id: int) -> int:
                 row,
             )
             kept += 1
+        # a part of a translation that was up to date is up to date
+        rev = int(load_settings().get("glossary_rev") or 0)
+        old_text = {r["id"]: r["text"] for r in old_rows}
+        new_text = {r["id"]: r["text"] for r in new_rows}
+
+        def key_of(t, nb: int) -> str | None:
+            mine = translate_worker.cache_key(old_text.get(t["block_id"], ""), t["lang"], t["model"] or "", rev)
+            return translate_worker.cache_key(new_text[nb], t["lang"], t["model"] or "", rev) if t["cache_key"] == mine else None
+
+        new_pairs: dict[int, list[tuple[str, str, int]]] = {}
         for t in old_trans:
-            for nb, text in split_assign.get((t["block_id"], t["lang"]), {}).items():
+            for nb, (text, mine, sure) in split_assign.get((t["block_id"], t["lang"]), {}).items():
                 db.execute(
                     "INSERT OR IGNORE INTO translations (block_id, lang, model, prompt_ver, text, edited, cache_key)"
-                    " VALUES (?,?,?,?,?,?,NULL)",
-                    (nb, t["lang"], t["model"], t["prompt_ver"], text, t["edited"]),
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (nb, t["lang"], t["model"], t["prompt_ver"], text, t["edited"],
+                     key_of(t, nb) if sure or t["edited"] else carry.STALE),
                 )
+                if mine:
+                    new_pairs[nb] = [(a, b, 0) for a, b in mine]
                 kept += 1
         for t in old_trans:
             nb = remap.get(t["block_id"])
@@ -672,13 +703,88 @@ def _reextract_document(doc_id: int) -> int:
                  t["created_at"], t["updated_at"], t["layout_json"]),
             )
             kept += 1
+        for old_id, pairs in old_pairs.items():
+            if old_id in remap:
+                new_pairs.setdefault(remap[old_id], pairs)
         for n in old_notes:
             nb = remap.get(n["block_id"]) or remap_notes.get(n["block_id"])
             db.execute("UPDATE notes SET block_id=? WHERE id=?", (nb, n["id"]))
-        _renumber_placeholders(db, doc_id, old_runs, _page_runs(db, doc_id))
+        _renumber_placeholders(db, doc_id, old_runs, new_runs, new_pairs)
         _fix_absorbed_brackets(db, doc_id)
         _fix_private_use(db, doc_id)
+        _keep_as_printed(db, doc_id, lang)
+        had = {t["block_id"] for t in old_trans if t["lang"] == lang}
+        words = [r["id"] for r in old_rows if r["type"] not in ("image", "formula") and (r["text"] or "").strip()]
+        if words and sum(i in had for i in words) >= 0.5 * len(words):
+            _mark_lost(db, doc_id, lang)
+        for nb, pairs in new_pairs.items():
+            row = db.execute("SELECT text FROM translations WHERE block_id=? AND lang=?", (nb, lang)).fetchone()
+            # (only while they still are the sentences of that translation)
+            if row and compact("".join(p[1] for p in pairs)) == compact(row["text"]):
+                db.execute("DELETE FROM sentences WHERE block_id=?", (nb,))
+                for i, (a, b, edited) in enumerate(pairs):
+                    db.execute("INSERT INTO sentences (block_id, idx, src_text, tgt_text, edited) VALUES (?,?,?,?,?)",
+                               (nb, i, a, b, edited))
     return kept
+
+
+def _pieces(cands: list, target: str) -> list | None:
+    """The blocks (in reading order) that together are what one block used to be."""
+    plain = [carry.compact(_norm(c["text"])) for c in cands]
+    for i in range(len(cands)):
+        acc = ""
+        if not plain[i] or not target.startswith(plain[i]):
+            continue
+        for k in range(i, min(i + 24, len(cands))):
+            acc += plain[k]
+            if acc == target and k > i:
+                return list(cands[i:k + 1])
+            if not target.startswith(acc):
+                break
+    return None
+
+
+def with_old_ids(ph: str, old_runs: dict, new_runs: dict, page_no: int) -> str:
+    """The text with its formulas numbered as they were before the page was read again (a formula
+    that is one now and was several, or plain text, keeps what it was where that is known)."""
+    olds, news = old_runs.get(page_no, []), {m["id"]: m for m in new_runs.get(page_no, [])}
+
+    def sub(mt):
+        run = news.get(mt.group(1))
+        if run is None:
+            return ""
+        x0, y0, x1, y1 = run["bbox"]
+        inside = [o["id"] for o in olds
+                  if x0 - 1 <= (o["bbox"][0] + o["bbox"][2]) / 2 <= x1 + 1 and y0 - 1 <= (o["bbox"][1] + o["bbox"][3]) / 2 <= y1 + 1]
+        return "".join("{{" + i + "}}" for i in inside) or (run.get("text") or "")
+
+    return re.sub(r"\{\{(m\d+)\}\}", sub, ph)
+
+
+def _mark_lost(db, doc_id: int, lang: str) -> None:
+    """In a document that was translated: the blocks no translation could be carried over to
+    (a table that is text now). The reader is offered to have just these done again."""
+    for r in db.execute(
+        "SELECT b.id, b.meta_json FROM blocks b LEFT JOIN translations t ON t.block_id=b.id AND t.lang=?"
+        " WHERE b.doc_id=? AND t.id IS NULL AND b.type NOT IN ('image', 'formula') AND trim(b.text)!=''", (lang, doc_id)
+    ).fetchall():
+        meta = {**json.loads(r["meta_json"] or "{}"), "lost": True}
+        db.execute("UPDATE blocks SET meta_json=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), r["id"]))
+
+
+def _keep_as_printed(db, doc_id: int, lang: str) -> None:
+    """The list of references is shown as printed now; an earlier translation of it goes.
+    In a translated document what is shown as printed counts as done."""
+    if db.execute("SELECT 1 FROM translations t JOIN blocks b ON b.id=t.block_id WHERE b.doc_id=? AND t.lang=? LIMIT 1",
+                  (doc_id, lang)).fetchone():
+        db.execute(
+            "INSERT OR IGNORE INTO translations (block_id, lang, text) SELECT id, ?, text FROM blocks"
+            " WHERE doc_id=? AND meta_json LIKE '%\"keep\"%'", (lang, doc_id))
+    for r in db.execute(
+        "SELECT t.id, b.text FROM translations t JOIN blocks b ON b.id=t.block_id WHERE b.doc_id=? AND t.edited=0"
+        " AND t.lang NOT LIKE '\\_\\_%' ESCAPE '\\' AND b.meta_json LIKE '%\"keep\"%'", (doc_id,)
+    ).fetchall():
+        db.execute("UPDATE translations SET text=?, cache_key=NULL WHERE id=?", (r["text"], r["id"]))
 
 
 _PUA_RE = re.compile("[\uE000-\uF8FF\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")  # drawn by no font
@@ -689,7 +795,8 @@ def _fix_private_use(db, doc_id: int) -> None:
     older extractor passed them on as text, which no font can draw, so the translation
     shows boxes or lost the letter. Now they are formulas. Put the placeholders in where
     the copied characters can still be found; otherwise clear the translation so the
-    next "translate all" redoes just this block. Hand-edited translations are kept."""
+    next "translate all" redoes just this block. Hand-edited translations are kept, and so is
+    one that only names other formulas than the block has now (marked to be made again)."""
     rows = db.execute(
         "SELECT t.id, t.text, t.edited, b.meta_json, b.page_no FROM translations t JOIN blocks b ON b.id=t.block_id"
         " WHERE b.doc_id=? AND t.lang NOT LIKE '\\_\\_%' ESCAPE '\\'", (doc_id,)  # not the original side's own edits
@@ -725,6 +832,8 @@ def _fix_private_use(db, doc_id: int) -> None:
         elif r["edited"]:
             # keep the reader's own words; only the characters no font can draw go
             db.execute("UPDATE translations SET text=? WHERE id=?", (_PUA_RE.sub("", text), r["id"]))
+        elif have and not _PUA_RE.search(text):
+            db.execute("UPDATE translations SET cache_key=? WHERE id=?", (carry.STALE, r["id"]))
         else:
             db.execute("DELETE FROM translations WHERE id=?", (r["id"],))
 
@@ -761,50 +870,57 @@ def _run_map(old: list[dict], new: list[dict]) -> dict[str, str]:
     return out
 
 
-def _renumber_placeholders(db, doc_id: int, old_runs: dict, new_runs: dict) -> None:
-    """Kept translations still name the formulas by their old ids ({{m18}}); the new
-    extraction may number them differently (pieces of a fraction merged into one, or
-    one old run that really was two formulas). Each translation is matched against the
-    formulas of its *own* block."""
-    same = all(
-        [(r["id"], r.get("bbox")) for r in old_runs.get(pg, [])] == [(r["id"], r.get("bbox")) for r in runs]
-        for pg, runs in new_runs.items()
-    )
-    if same:
+def _renumber_placeholders(db, doc_id: int, old_runs: dict, new_runs: dict, pairs: dict | None = None) -> None:
+    """Kept translations still name the formulas by their old ids ({{m18}}) and hold as plain text
+    what is a formula now. Each is matched against the formulas of its *own* block; one that
+    does not come out right is kept, but marked to be made again (carry.STALE)."""
+    pairs = pairs if pairs is not None else {}
+    changed = {
+        pg for pg in set(new_runs) | set(old_runs)
+        if [(r["id"], r.get("bbox"), r.get("text")) for r in old_runs.get(pg, [])]
+        != [(r["id"], r.get("bbox"), r.get("text")) for r in new_runs.get(pg, [])]
+    }
+    if not changed:
         return
     rows = db.execute(
-        "SELECT t.id, t.text, b.page_no, b.meta_json FROM translations t JOIN blocks b ON b.id=t.block_id"
-        " WHERE b.doc_id=? AND t.text LIKE '%{{m%'", (doc_id,)
+        "SELECT t.id, t.text, t.lang, t.edited, t.block_id, b.page_no, b.type, b.meta_json FROM translations t"
+        " JOIN blocks b ON b.id=t.block_id WHERE b.doc_id=? AND (t.text LIKE '%{{m%' OR b.meta_json LIKE '%\"ph\"%')", (doc_id,)
     ).fetchall()
     for r in rows:
-        try:
-            ph = json.loads(r["meta_json"] or "{}").get("ph") or ""
-        except Exception:
-            ph = ""
-        want = re.findall(r"\{\{(m\d+)\}\}", ph)
-        have = re.findall(r"\{\{(m\d+)\}\}", r["text"])
-        if sorted(want) == sorted(have):
+        if r["page_no"] not in changed or not (r["text"] or "").strip():
             continue
+        try:
+            meta = json.loads(r["meta_json"] or "{}")
+        except Exception:
+            meta = {}
+        ph = meta.get("ph") or ""
+        want = re.findall(r"\{\{(m\d+)\}\}", ph)
         olds = {o["id"]: o for o in old_runs.get(r["page_no"], [])}
-        news = [n for n in new_runs.get(r["page_no"], []) if n["id"] in want]
-        m = _run_map([olds[h] for h in have if h in olds], news)
-        if len(have) == len(want) and len(set(m.get(h) for h in have)) < len(want):
-            m = dict(zip(have, want))  # same count, ambiguous places: keep the order
-        seen: set[str] = set()
+        by_id = {n["id"]: n for n in new_runs.get(r["page_no"], [])}
 
-        def sub(mt):
-            rid = m.get(mt.group(1))
-            if rid is None or rid in seen:
-                return ""  # a piece of a formula that is now one picture, or gone
-            seen.add(rid)
-            return "{{" + rid + "}}"
+        def fit(text: str, ids: list[str]) -> tuple[str, bool]:
+            news = [by_id[i] for i in ids if i in by_id]
+            have = [h for h in re.findall(r"\{\{(m\d+)\}\}", text) if h in olds]
+            place = _run_map([olds[h] for h in have], news)
+            if len(have) == len(ids) and len(set(place.get(h) for h in have)) < len(ids):
+                place = dict(zip(have, ids))  # same count, ambiguous places: keep the order
+            return carry.refit(text, olds, news, place)
 
-        new = re.sub(r"\{\{(m\d+)\}\}", sub, r["text"])
-        missing = [w for w in want if w not in seen]
-        if missing:  # a formula the old translation did not have (merged in now)
-            new = new.rstrip() + " " + " ".join("{{" + w + "}}" for w in missing)
+        mine = pairs.get(r["block_id"]) if not r["lang"].startswith("__") else None
+        units = sentence_units(ph) if mine and ph else []
+        if mine and len(units) == len(mine) and carry.compact("".join(p[1] for p in mine)) == carry.compact(r["text"]):
+            fitted = [fit(p[1], re.findall(r"\{\{(m\d+)\}\}", u)) for p, (_, u) in zip(mine, units)]
+            if all(ok for _, ok in fitted):
+                pairs[r["block_id"]] = [(u, t, p[2]) for (t, _), (_, u), p in zip(fitted, units, mine)]
+                new = join_units([seg for seg, _ in units], [t for t, _ in fitted], r["lang"])
+                if new != r["text"]:
+                    db.execute("UPDATE translations SET text=? WHERE id=?", (new, r["id"]))
+                continue
+        new, ok = fit(r["text"], want)
         if new != r["text"]:
             db.execute("UPDATE translations SET text=? WHERE id=?", (new, r["id"]))
+        if not ok and not r["edited"] and not r["lang"].startswith("__"):
+            db.execute("UPDATE translations SET cache_key=? WHERE id=?", (carry.STALE, r["id"]))
 
 
 def _fix_absorbed_brackets(db, doc_id: int) -> None:

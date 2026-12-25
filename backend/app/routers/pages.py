@@ -144,10 +144,11 @@ def get_page_background(doc_id: int, page_no: int):
 
 
 @router.get("/{page_no}/original.png")
-def get_page_original(doc_id: int, page_no: int):
+def get_page_original(doc_id: int, page_no: int, s: float | None = None):
+    """``s``: drawn at this size (pixels per point) for the pictures of formulas."""
     doc_dir, pdf_path = _doc_paths(doc_id)
     try:
-        path = page_assets.render_original(doc_dir, pdf_path, page_no)
+        path = page_assets.render_crops(doc_dir, pdf_path, page_no, s) if s else page_assets.render_original(doc_dir, pdf_path, page_no)
     except (ValueError, IndexError) as e:
         raise HTTPException(404, "页面不存在") from e
     return FileResponse(path, media_type=_kind(path), headers={"Cache-Control": "max-age=86400"})

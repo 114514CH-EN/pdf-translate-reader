@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pymupdf as fitz
+import pytest
 
 from app.services import page_assets
 from app.services.extract import _fix_text, extract_page
@@ -172,3 +173,18 @@ def test_inplace_export_keeps_fills(tmp_path):
         r, g, b = pix.pixel(0, 0)[:3]
         assert g > r + 40 and g > b + 20, (r, g, b)
         assert "Quantity" not in page.get_text()
+
+
+def test_pictures_of_formulas_come_at_the_size_they_are_read_at(tmp_path):
+    pdf_path = tmp_path / "f.pdf"
+    d = fitz.open()
+    p = d.new_page()
+    p.insert_text((72, 100), "a = b", fontsize=11)
+    d.save(str(pdf_path))
+    doc_dir = tmp_path / "doc"
+    small = fitz.Pixmap(str(page_assets.render_crops(doc_dir, pdf_path, 1, 1.25)))
+    assert small.width == round(595 * 1.25) or small.width == round(595 * 1.25) - 1 or small.width == round(595 * 1.25) + 1
+    plain = d[0].get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False)
+    assert sum(small.samples) < sum(plain.samples)  # its strokes are stronger
+    with pytest.raises(ValueError):
+        page_assets.render_crops(doc_dir, pdf_path, 1, 7.0)

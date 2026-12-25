@@ -127,35 +127,53 @@ def _bbox(b: dict) -> list[float]:
     return list(b.get("bbox") or [0, 0, 0, 0])
 
 
-def build(blocks: list[dict], toc: list | None = None, translations: dict | None = None) -> dict:
-    """blocks: id, page_no, order_idx, type, level, text, bbox (a list) — in reading order."""
-    translations = translations or {}
-    blocks = sorted(blocks, key=lambda b: (b["page_no"], b["order_idx"]))
-    # ---- references: after the last "References" heading, up to the next section that is not one
+def _references(blocks: list[dict]) -> tuple[int | None, list[dict]]:
+    """(index of the last "References" heading, the blocks of the list under it): up to the next
+    section that is not one. ``blocks`` in reading order."""
     start = None
     for i, b in enumerate(blocks):
         first = (b["text"] or "").strip().split("\n", 1)[0]
         if _REF_HEAD.match(first) and len((b["text"] or "").strip()) < 40:
             start = i
+    if start is None:
+        return None, []
+    head = blocks[start]
+    body: list[dict] = []
+    for b in blocks[start + 1:]:
+        t = (b["text"] or "").strip()
+        if b["type"] in ("image", "formula") or not t:
+            continue
+        if b["type"] == "heading" and (_STOP_HEAD.match(t) or not re.match(r"^\s*(\[\d+\]|\d+\.)", t)) \
+                and len(t) < 80 and b["page_no"] > head["page_no"]:
+            break
+        if _CAPTION.match(t):
+            continue  # a figure's caption that the reading order put among the references
+        if b["page_no"] == head["page_no"] and b["bbox"][3] < head["bbox"][1]:
+            continue
+        if _STOP_HEAD.match(t) and len(t) < 80:
+            break
+        body.append(b)
+    return start, body
+
+
+def reference_list(blocks: list[dict]) -> list[dict]:
+    """The blocks of the document's list of references; empty when it has none (or hardly one)."""
+    blocks = sorted(blocks, key=lambda b: (b["page_no"], b["order_idx"]))
+    _, body = _references(blocks)
+    if not body or len(_split_entries(body)[1]) < 3:
+        return []
+    return body
+
+
+def build(blocks: list[dict], toc: list | None = None, translations: dict | None = None) -> dict:
+    """blocks: id, page_no, order_idx, type, level, text, bbox (a list) — in reading order."""
+    translations = translations or {}
+    blocks = sorted(blocks, key=lambda b: (b["page_no"], b["order_idx"]))
+    # ---- references: after the last "References" heading, up to the next section that is not one
+    start, body = _references(blocks)
     refs: dict[str, dict] = {}
     style = ""
     if start is not None:
-        head = blocks[start]
-        body: list[dict] = []
-        for b in blocks[start + 1:]:
-            t = (b["text"] or "").strip()
-            if b["type"] in ("image", "formula") or not t:
-                continue
-            if b["type"] == "heading" and (_STOP_HEAD.match(t) or not re.match(r"^\s*(\[\d+\]|\d+\.)", t)) \
-                    and len(t) < 80 and b["page_no"] > head["page_no"]:
-                break
-            if _CAPTION.match(t):
-                continue  # a figure's caption that the reading order put among the references
-            if b["page_no"] == head["page_no"] and b["bbox"][3] < head["bbox"][1]:
-                continue
-            if _STOP_HEAD.match(t) and len(t) < 80:
-                break
-            body.append(b)
         style, entries = _split_entries(body) if body else ("", [])
         for e in entries:
             e["query"] = guess_title(e["text"])

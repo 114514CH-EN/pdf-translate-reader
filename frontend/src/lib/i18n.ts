@@ -224,6 +224,12 @@ const RULES: [RegExp, (m: RegExpExecArray) => string][] = [
         .replace(/专注 (\d+) 次/, 'focused $1×')
         .replace(/连续 (\d+) 天/, '$1 days in a row')}`,
   ],
+  [/^有 (\d+) 段没有译文，另有 (\d+) 段的译文可能和原文对不上$/, (m) => `${m[1]} paragraphs have no translation, and ${m[2]} may no longer match their text`],
+  [/^更新后版面重新识别过，有 (\d+) 段需要补上译文$/, (m) => `The update read this document again: ${m[1]} paragraphs need a translation`],
+  [/^有 (\d+) 段没有译文，现在显示的是原文$/, (m) => `${m[1]} paragraphs have no translation; the original is shown`],
+  [/^有 (\d+) 段的译文可能和原文对不上（更新后版面重新识别过）$/, (m) => `The translation of ${m[1]} paragraphs may not match their text (the update read this document again)`],
+  [/^大约 ([^\d\s]{1,3}[\d.]+)$/, (m) => `about ${m[1]}`],
+  [/^只翻译没有译文的 (\d+) 个$/, (m) => `Only the ${m[1]} without a translation`],
   [/^它现在的心情：(.+)$/, (m) => `Its mood: ${en(m[1]) ?? m[1]}`],
   [/^专注 (\d+) 分钟$/, (m) => `Focus for ${m[1]} minutes`],
   [/^(\d+) 分$/, (m) => `${m[1]} min`],

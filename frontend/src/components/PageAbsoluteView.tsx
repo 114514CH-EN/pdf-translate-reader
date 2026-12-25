@@ -10,18 +10,29 @@ import { useTranslationStore, type PageData } from '../stores/translation';
 import { useViewStore } from '../stores/view';
 import type { Block, EditSide, MathRun, TableCell } from '../types';
 import { HighlightLayer } from './HighlightLayer';
-import { MathText, OrigCrop, hasMath, type PageImage } from './MathText';
+import { MathText, OrigCrop, hasMath, sharp, type PageImage } from './MathText';
+import { shownAsPrinted } from '../lib/kept';
 import { codeTranslationFits, emWidth, splitCodeLine } from '../lib/codeBlock';
 
-/** PDF font name → CSS stack with a CJK-capable fallback (no serif surprise). */
-function fontStack(font: string | null | undefined): string {
-  const name = (font ?? '').replace(/^[A-Z]{6}\+/, '').replace(/[-,](Bold|Italic|Regular|Light|Medium|Semibold|BoldItalic).*$/i, '');
-  const serif = /times|serif|roman|cambria|georgia|garamond|minion|palatino|mincho|song|simsun|batang|ming/i.test(name);
+/** PDF font name → CSS stack with a CJK-capable fallback (no serif surprise). `px`: the size it is
+ *  shown at — SimSun's hairlines are hard to read below about 20 device pixels, so small text
+ *  in a serif document gets its Chinese letters from a sans font. */
+function fontStack(font: string | null | undefined, px = 99): string {
+  const name = (font ?? '').replace(/^[A-Z]{6}\+/, '').replace(/[-,](Bold|Italic|Regular|Roman|Light|Medium|Semibold|BoldItalic|Oblique).*$/i, '');
+  // ("ArevSans-Roman" is upright, not a Roman; "SansSerif" is none either)
+  const sans = /sans|gothic|helvet|nimbussan|arial|arev|grotesk|verdana|tahoma|cmss|lmss|sfss/i.test(name);
+  const serif = !sans && /times|serif|roman|nimbusrom|cambria|georgia|garamond|minion|palatino|century|bookman|charter|cmr\d|cmbx|sfrm|lmroman|mincho|song|simsun|batang|ming/i.test(name);
+  const small = px * (window.devicePixelRatio || 1) < 20;
   const generic = serif
-    ? '"Times New Roman", "Songti SC", SimSun, serif'
+    ? `"Times New Roman", "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", ${small ? '"Microsoft YaHei", ' : ''}SimSun, serif`
     : '"Segoe UI", Calibri, Arial, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
   return name ? `"${name}", ${generic}` : generic;
 }
+
+const KEPT_TITLE: Record<string, string> = {
+  refs: '参考文献保持原文，方便查找；需要的话可以单独翻译这一条',
+  tangled: '这一段的公式和文字交错在一起，显示原文；可以单独翻译',
+};
 
 /** Weight implied by the PDF font name ("Calibri-Light" → 300, "…-Bold" → 700). */
 function fontWeightOf(font: string | null | undefined, bold: boolean): number {
@@ -128,6 +139,9 @@ function TableCells({
   );
 }
 
+/** line-height of .abs-cell */
+const CELL_LINE = 1.3;
+
 /** One translated cell, laid out like the source text: same inset, alignment and size. */
 function TableCellView({
   cell,
@@ -161,7 +175,12 @@ function TableCellView({
   useFitBox(ref, size, [text, size, w, h, editable]);
   const [il, it, ir] = cell.inset ?? [3, 2, 3];
   // the CSS line box sits ~0.2em above the glyph tops
-  const padTop = Math.max(0, (it - 0.22 * pt) * zoom);
+  const lift = (it - 0.22 * pt) * zoom;
+  const padTop = Math.max(0, lift);
+  // rows set as close as the lines of a paragraph: one line of Chinese is a little taller and
+  // may reach into the white around it, instead of every cell shrinking by itself
+  const up = Math.min(0, lift);
+  const line = padTop + CELL_LINE * size + 2; // (with its padding)
   const padSide = Math.min(Math.max(il, 1.5), 0.6 * (x1 - x0)) * zoom;
   return (
     <div
@@ -179,9 +198,9 @@ function TableCellView({
       }}
       style={{
         left: (x0 - offset[0]) * zoom,
-        top: (y0 - offset[1]) * zoom,
+        top: (y0 - offset[1]) * zoom + up,
         width: w,
-        height: h,
+        height: Math.max(h - up, Math.min(line, 1.6 * h)),
         fontSize: size,
         paddingTop: padTop,
         paddingLeft: cell.align ? 2 * zoom : padSide,
@@ -286,7 +305,8 @@ function BlockView({ block, zoom, docId, pageNo, editMode, hovered, failed, hasB
   const basePt = (style.size || block.font_size || 12) * (layout?.scale ?? 1);
   const baseSize = basePt * zoom;
   const contentRef = useRef<HTMLDivElement>(null);
-  const hasTranslation = !!block.translation;
+  const kept = shownAsPrinted(block);
+  const hasTranslation = !!block.translation && !kept;
   const select = () => {
     if (editMode) useEditStore.getState().select(block.id, side);
   };
@@ -434,7 +454,7 @@ function BlockView({ block, zoom, docId, pageNo, editMode, hovered, failed, hasB
                   lineHeight: `${h}px`,
                   fontSize: pt * zoom,
                   color: colorToCss(ln.cc ?? style.color) ?? '#2e7d32',
-                  fontFamily: fontStack(style.font),
+                  fontFamily: fontStack(style.font, pt * zoom),
                 }}
               >
                 {text}
@@ -492,10 +512,10 @@ function BlockView({ block, zoom, docId, pageNo, editMode, hovered, failed, hasB
           pad={block.type === 'table' ? 1 : block.type === 'formula' && cropBox ? 0 : 1.5}
         />
         <div
-          className={cls(['orig', block.type === 'formula' ? (editMode ? 'formula-editable' : 'formula-ask') : 'untranslated'])}
+          className={cls(['orig', block.type === 'formula' ? (editMode ? 'formula-editable' : 'formula-ask') : kept ? 'kept' : 'untranslated'])}
           data-block-id={block.id}
           style={box}
-          title={side === 'src' ? (editMode && textual ? '点一下可以修改原文' : undefined) : block.type === 'formula' ? (editMode ? '点一下可以改写这个公式' : '公式：点一下可以讲解，或做成卡片') : editMode && textual ? '尚未翻译：点一下可以自己写译文' : '尚未翻译（显示原文）'}
+          title={side === 'src' ? (editMode && textual ? '点一下可以修改原文' : undefined) : block.type === 'formula' ? (editMode ? '点一下可以改写这个公式' : '公式：点一下可以讲解，或做成卡片') : kept ? (editMode && textual ? '保持原文：点一下可以自己写译文' : KEPT_TITLE[String(block.meta?.keep)] ?? '保持原文') : editMode && textual ? '尚未翻译：点一下可以自己写译文' : '尚未翻译（显示原文）'}
           onClick={textual ? select : editFormula}
           {...hover}
         />
@@ -549,7 +569,7 @@ function BlockView({ block, zoom, docId, pageNo, editMode, hovered, failed, hasB
     fontWeight: layout?.bold !== undefined ? (layout.bold ? 700 : 400) : fontWeightOf(style.font, !!(style.bold || block.bold)),
     fontStyle: style.italic ? 'italic' : undefined,
     textAlign: (layout?.align ?? (style.align as React.CSSProperties['textAlign'])) ?? 'left',
-    fontFamily: fontStack(style.font),
+    fontFamily: fontStack(style.font, baseSize),
     lineHeight: 1.25,
     fontSize: baseSize,
   };
@@ -725,7 +745,8 @@ const AbsolutePage = memo(function AbsolutePage({
           }),
     [side, page.blocks],
   );
-  const img: PageImage = { url: origOk === false ? null : page.original, width: page.width, height: page.height };
+  const url = origOk === false ? null : page.original;
+  const img: PageImage = { url, sharp: sharp(url, zoom), width: page.width, height: page.height };
   if (!active) {
     // virtualised: an empty sheet keeps the scroll geometry, no images / blocks
     return (
@@ -735,7 +756,7 @@ const AbsolutePage = memo(function AbsolutePage({
     );
   }
   const hovered = hoverId ? page.blocks.find((b) => b.id === hoverId) : undefined;
-  const translatable = page.blocks.filter((b) => b.type !== 'image' && b.type !== 'formula' && b.text.trim());
+  const translatable = page.blocks.filter((b) => b.type !== 'image' && b.type !== 'formula' && b.text.trim() && !b.meta?.keep);
   const nDone = translatable.filter((b) => b.translation).length;
   return (
     <div

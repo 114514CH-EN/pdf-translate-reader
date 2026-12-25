@@ -97,8 +97,10 @@ def progress(doc_id: int):
 
 # ---------------------------------------------------------------- estimate
 @router.get("/api/documents/{doc_id}/translate-estimate")
-def translate_estimate(doc_id: int, scope: str = "doc", page_no: int | None = None, force: bool = False):
-    """Rough token / cost / time estimate before starting a translation."""
+def translate_estimate(doc_id: int, scope: str = "doc", page_no: int | None = None, force: bool = False,
+                       missing: bool = False):
+    """Rough token / cost / time estimate before starting a translation. ``missing``: only what
+    has no translation yet, or one that an update could not fit to its text (``stale``)."""
     from ..services.translate_worker import MAX_BATCH_CHARS, batch_sizes, plan_blocks
 
     cfg = load_settings()
@@ -114,7 +116,7 @@ def translate_estimate(doc_id: int, scope: str = "doc", page_no: int | None = No
             f"SELECT COUNT(*) FROM glossary WHERE {FOR_DOC} AND status='approved'", (doc_id, doc_id)
         ).fetchone()[0]
     lang = doc["target_lang"] or cfg.get("target_lang") or "zh"
-    _blocks, todo, done = plan_blocks(doc_id, scope, {"page_no": page_no, "force": force}, lang,
+    _blocks, todo, done = plan_blocks(doc_id, scope, {"page_no": page_no, "force": force, "only_missing": missing}, lang,
                                       cfg.get("model") or "", int(cfg.get("glossary_rev") or 0))
     sizes = batch_sizes(todo)
     src_tokens = sum(usage.estimate_tokens(b["text"]) for b in todo)
@@ -139,6 +141,9 @@ def translate_estimate(doc_id: int, scope: str = "doc", page_no: int | None = No
         "cost_peak": round(c_peak, 4) if c_peak is not None and c_peak != c else None,
         "peak_now": peak_now,
         "blocks": len(todo), "already_done": done, "stale": stale,
+        "translated": sum(1 for b in _blocks if b.get("translation")),
+        "lost": sum(1 for b in todo if b["meta"].get("lost") and not b.get("translation")),
+        "first_page": min((b["page_no"] for b in todo), default=None),
         "calls": len(sizes), "max_batch_chars": MAX_BATCH_CHARS,
         "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
         "total_tokens": prompt_tokens + completion_tokens,

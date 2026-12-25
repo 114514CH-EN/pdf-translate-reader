@@ -126,18 +126,136 @@ def _alignment(raw_block: dict) -> str:
     return "left"
 
 
-def _merge_paragraphs(items: list[dict]) -> list[dict]:
-    """Merge vertically adjacent same-style text blocks (gap < 1.5x line height)."""
+_ENDS = re.compile(r"[.:;?!。：；？！…][)\]”’\"'）】」]*\s*$")
+
+
+def _runs_on(above: str, below: str) -> bool:
+    """The sentence of the line above goes on in the line below."""
+    a, b = above.rstrip(), below.lstrip()
+    if not a or not b or _ENDS.search(a):
+        return False
+    return b[:1].islower() or a[-1:] in ",-–(" or bool(re.search(r"\b(?:of|the|a|an|and|or|to|in|is|are|by|with|for|from|that)$", a))
+
+
+class _LineSpace:
+    """How far the lines of one paragraph are apart on this page.
+
+    The PDF only gives lines; whether two of them belong to one paragraph shows in the
+    space between them, and that differs from document to document (single, 1.5, double
+    spaced). It is measured where it is certain: at lines whose sentence runs on.
+    """
+
+    def __init__(self) -> None:
+        self.steps: list[tuple[float, float, float]] = []  # size, base to base, box to box
+
+    def learn(self, size: float, lines: list[str], geo: list[tuple]) -> None:
+        for i in range(1, len(geo)):
+            step = geo[i][3] - geo[i - 1][3]
+            if 0.8 * size < step < 3.2 * size and _runs_on(lines[i - 1], lines[i]):
+                self.steps.append((size, step / (size or 10), (geo[i][1][1] - geo[i - 1][1][3]) / (size or 10)))
+
+    def usual(self, size: float) -> tuple[float, float] | None:
+        """(base to base, box to box) in units of the type size."""
+        near = [s for s in self.steps if abs(s[0] - size) < 0.8] or self.steps
+        if not near:
+            return None
+        return statistics.median(s[1] for s in near), statistics.median(s[2] for s in near)
+
+    def new_paragraph(self, size: float, above: str, below: str, a: tuple, b: tuple, own: float | None = None) -> bool:
+        """Is there more space between lines a and b than inside a paragraph?"""
+        if _runs_on(above, below):
+            return False
+        usual = self.usual(size)
+        step, gap = usual if usual else (1.25, 0.05)
+        if own is not None:  # the closest lines of this very block: never wider than a paragraph's own
+            step = min(step, own) if usual is None else step
+        here = (b[3] - a[3]) / (size or 10)
+        between = (b[1][1] - a[1][3]) / (size or 10)
+        # both: a tall fraction in a line moves the lines apart, but not their boxes
+        return here > step + 0.26 and between > gap + 0.22
+
+
+def _broken_off(above: str, below: str, a: list[float], b: list[float], right: float, size: float) -> bool:
+    """Was the line ended on purpose? Its last word stands well before the margin although the
+    first word below would still have fitted: worked answers, addresses, the end of a paragraph."""
+    if not above.strip() or not below.strip() or _runs_on(above, below):
+        return False
+    word = below.split()[0]
+    need = (b[2] - b[0]) * len(word) / max(len(below.strip()), 1) + 0.3 * size
+    slack = right - a[2] - need
+    if _ENDS.search(above):
+        return slack > size
+    return slack > 3 * size and a[2] - a[0] < 0.75 * (right - a[0]) and not word[:1].islower()
+
+
+def _baseline(spans: list[dict], bbox: list[float]) -> float:
+    text = [sp for sp in spans if (sp.get("text") or "").strip() and not sp.get("m") and sp.get("origin")]
+    if not text:
+        return bbox[3]
+    return max(text, key=lambda sp: (round(sp.get("size", 0)), len(sp["text"])))["origin"][1]
+
+
+def _split_paragraphs(run: tuple[list, list, list, list], space: _LineSpace,
+                      margin: float | None = None) -> list[tuple[list, list, list, list]]:
+    """The paragraphs of a text block. Kept as one, three paragraphs of a lab sheet came back
+    as one dense lump at the top of their place, with a hole under it.
+
+    Lists stay whole (their items know their own distances, see _item_gaps); text after a
+    list item that starts further out is a new paragraph as well. ``margin``: where the lines
+    had to end, if a border says so.
+    """
+    lines, spans, boxes, phs = run
+    if len(lines) < 2:
+        return [run]
+    size = _span_style([sp for ln in spans for sp in ln if not sp.get("m")] or [sp for ln in spans for sp in ln])["size"] or 10
+    geo = [(t, b, False, _baseline(sp, b)) for t, sp, b in zip(lines, spans, boxes)]
+    marked = [_line_marker(t, sp) is not None for t, sp in zip(lines, spans)]
+    left = min(b[0] for b in boxes)
+    right = max(b[2] for b in boxes)
+    centred = all(abs((b[0] + b[2]) / 2 - (left + right) / 2) < 3 for b in boxes) and any(b[0] > left + 3 for b in boxes)
+    cuts = [0]
+    for i in range(1, len(lines)):
+        if marked[i]:
+            continue  # the next item of a list
+        if any(marked[cuts[-1]:i]) and boxes[i][0] > left + 0.5 * size:
+            continue  # a further paragraph inside a list item keeps its place under the item
+        if space.new_paragraph(size, lines[i - 1], lines[i], geo[i - 1], geo[i]):
+            cuts.append(i)
+            continue
+        if not centred and not any(marked) and abs(boxes[i][0] - boxes[i - 1][0]) < 2 * size and _broken_off(
+                lines[i - 1], lines[i], boxes[i - 1], boxes[i],
+                margin or max(b[2] for b in boxes[max(0, i - 2):i + 2]), size):
+            cuts.append(i)
+            continue
+        # no extra space, but the first line is set in (as in books and papers)
+        inset = boxes[i][0] - left
+        if (not centred and 0.8 * size <= inset <= 4 * size and _ENDS.search(lines[i - 1])
+                and abs(boxes[i - 1][0] - left) < 2 and not any(marked)
+                and (i + 1 == len(lines) or abs(boxes[i + 1][0] - left) < 2)):
+            cuts.append(i)
+    if len(cuts) == 1:
+        return [run]
+    ends = cuts[1:] + [len(lines)]
+    return [(lines[a:b], spans[a:b], boxes[a:b], phs[a:b]) for a, b in zip(cuts, ends)]
+
+
+def _merge_paragraphs(items: list[dict], space: _LineSpace | None = None) -> list[dict]:
+    """Merge vertically adjacent text blocks that are one paragraph: the PDF breaks it where a
+    line holds a formula, and wrapped headings and labels line by line."""
     if not items:
         return []
     out: list[dict] = []
     cur = items[0]
     for nxt in items[1:]:
+        if cur.get("cell") != nxt.get("cell"):  # a border between them
+            out.append(cur)
+            cur = nxt
+            continue
         same_col = abs(cur["bbox"][0] - nxt["bbox"][0]) < 4
         gap = nxt["bbox"][1] - cur["bbox"][3]
         lh = max(cur.get("line_height", 12), 1.0)
         same_style = (
-            cur["type"] == nxt["type"] == "paragraph"
+            cur["type"] == nxt["type"] and cur["type"] in ("paragraph", "heading")
             and abs(cur["style"]["size"] - nxt["style"]["size"]) < 0.5
             and cur["style"]["bold"] == nxt["style"]["bold"]
         )
@@ -153,11 +271,24 @@ def _merge_paragraphs(items: list[dict]) -> list[dict]:
         )
         if centred and same_style and -0.4 * lh <= gap:
             cur["style"] = {**cur["style"], "align": "center"}
-        if (same_col or centred) and same_style and -0.4 * lh <= gap < 1.5 * lh:
+        near = -0.4 * lh <= gap < 1.5 * lh
+        if near and same_style and space is not None and cur.get("geo") and nxt.get("geo"):
+            a, b = cur["geo"][-1], nxt["geo"][0]
+            if cur["type"] == "heading":
+                near = gap < 0.6 * lh and not _ENDS.search(a[0]) and not nxt.get("list_marker") and len(cur["text"]) > 30
+            elif len(a) > 3 and len(b) > 3:
+                size = cur["style"]["size"] or 10
+                # (or its first line is set in, as in books and papers)
+                set_in = b[1][0] - nxt["bbox"][0] >= 0.8 * size and _ENDS.search(a[0])
+                margin = cur.get("margin") or max(g[1][2] for g in cur["geo"][-2:] + nxt["geo"][:2])
+                off = same_col and not cur.get("list_marker") and _broken_off(a[0], b[0], a[1], b[1], margin, size)
+                near = not set_in and not off and not space.new_paragraph(size, a[0], b[0], a, b)
+        if (same_col or centred) and same_style and near:
             if cur.get("ph") or nxt.get("ph"):
                 cur["ph"] = (cur.get("ph") or cur["text"]).rstrip() + "\n" + (nxt.get("ph") or nxt["text"]).lstrip()
                 cur["math"] = (cur.get("math") or []) + (nxt.get("math") or [])
             cur["text"] = cur["text"].rstrip() + "\n" + nxt["text"].lstrip()
+            cur["keep"] = cur.get("keep") or nxt.get("keep")
             cur["bbox"] = [
                 min(cur["bbox"][0], nxt["bbox"][0]),
                 min(cur["bbox"][1], nxt["bbox"][1]),
@@ -235,10 +366,14 @@ def _reading_order(items: list[dict], page_width: float) -> list[dict]:
         return []
     by_id = {id(b): b for b in items}
     mid = page_width / 2
+    # a picture that others lie on (the background of a slide) divides nothing: it comes first
+    ground = [b for b in items if b["type"] == "image"
+              and any(o is not b and o["type"] != "image" and _center_in(o["bbox"], b["bbox"]) for o in items)]
+    grounds = {id(b) for b in ground}
     full_w = [
         b
         for b in items
-        if b["type"] != "table"
+        if b["type"] != "table" and id(b) not in grounds
         and (
             (b["bbox"][2] - b["bbox"][0]) > 0.6 * page_width
             # straddles the middle of the page (a centred title or author line): no column
@@ -248,14 +383,15 @@ def _reading_order(items: list[dict], page_width: float) -> list[dict]:
     ]
     full_w.sort(key=lambda b: b["bbox"][1])
     full_ids = {id(b) for b in full_w}
-    rest = [b for b in items if id(b) not in full_ids]
+    rest = [b for b in items if id(b) not in full_ids and id(b) not in grounds]
 
     # band edges: y-ranges between consecutive full-width blocks
     edges = [0.0] + [b["bbox"][3] for b in full_w]
-    ordered: list[dict] = []
+    ordered: list[dict] = list(ground)
     for i, y0 in enumerate(edges):
         y1 = full_w[i]["bbox"][1] if i < len(full_w) else float("inf")
-        band = [b for b in rest if y0 <= (b["bbox"][1] + b["bbox"][3]) / 2 < y1]
+        done = {id(b) for b in ordered}  # (full-width blocks may reach into each other)
+        band = [b for b in rest if y0 <= (b["bbox"][1] + b["bbox"][3]) / 2 < y1 and id(b) not in done]
         ordered.extend(_order_band(band, page_width))
         if i < len(full_w):
             # beside it, within its height: what is to its left before it (a word left of
@@ -504,14 +640,27 @@ def _line_texts_ph(raw_block: dict, seen: set) -> tuple[list[str], list[list[dic
         if not line:
             continue
         ph = ""
+        before: dict | None = None
         for sp in spans:
             rid = sp.get("m")
+            piece = sp.get("text", "")
+            if before is not None and piece.strip() and bool(rid) != bool(before.get("m")):
+                # a formula set apart from its neighbour by a gap, or by a space that went
+                # into the formula's own text
+                gap = sp["bbox"][0] - before["bbox"][2]
+                apart = gap > 0.18 * min(sp["size"], before["size"]) or before.get("text", "")[-1:].isspace()
+                if rid and piece[:1].isspace():
+                    apart = True
+                if apart and not ph[-1:].isspace() and (rid or not (piece[:1].isspace() or piece[:1] in ",.;:!?)]}")):
+                    ph += " "
+            if piece.strip():
+                before = sp
             if rid:
                 if rid not in seen:
                     seen.add(rid)
                     ph += "{{" + rid + "}}"
             else:
-                ph += sp.get("text", "")
+                ph += piece
         ph = re.sub(r"(\}\})(?=\{\{)", r"\1 ", ph).strip()
         bb = list(ln["bbox"])
         if bboxes and _same_row(bboxes[-1], bb):
@@ -582,9 +731,18 @@ def _split_tab_segments(raw_blocks: list[dict]) -> list[dict]:
     return out
 
 
+_NAME_OF_FUNCTION = re.compile(r"[A-Za-z]{2,}(?=\s?[(\[]|\{\{m)")
+_JOINS_EQUATIONS = {"where", "with", "for", "if"}
+
+
 def _is_formula_line(ph: str) -> bool:
     if "{{m" not in ph:
         return ph == ""  # continuation line of a run (sub/superscript on its own line)
+    # "MultiHead(Q, K, V) = Concat(head₁, …)", "where headᵢ = …": the only words are names of functions
+    if re.search(r"[=≈≤≥]", ph) and _NAME_OF_FUNCTION.search(ph):
+        words = re.findall(r"[A-Za-z]{2,}", _PH_RE.sub(" ", _NAME_OF_FUNCTION.sub(" ", ph)))
+        if all(w.lower() in _JOINS_EQUATIONS for w in words):
+            return True
     rest = _PH_RE.sub("", ph)
     return bool(re.fullmatch(r"[\s,.;:]*(\(\s*\d+(\.\d+)*\s*\))?[\s,.;:]*", rest))
 
@@ -762,6 +920,46 @@ def _merge_code(items: list[dict]) -> list[dict]:
     return out
 
 
+def _numbered_heading(it: dict, items: list[dict], usual: float) -> bool:
+    """"2. Definition", clearly larger than the text: a heading of a chapter, not an entry of a
+    list. (Large entries that follow each other, as on a slide, are a list.)"""
+    size = it["style"]["size"]
+    text = it["text"].strip()
+    if "\n" in text or len(text) > 90 or not it["list_marker"][:1].isalnum() or size < 1.15 * usual or text.endswith((".", ";", ",")):
+        return False
+    return not any(
+        o is not it and o.get("list_marker") and abs(o["style"]["size"] - size) < 0.6
+        and max(o["bbox"][1] - it["bbox"][3], it["bbox"][1] - o["bbox"][3]) < 1.6 * size
+        for o in items)
+
+
+def _turned_groups(turned: list[dict]) -> list[dict]:
+    """Turned lines that stand side by side (the words along a diagram) are one picture."""
+    groups: list[dict] = []
+    for rb in turned:
+        b = rb["bbox"]
+        room = max((sp.get("size", 10) for ln in rb["lines"] for sp in ln["spans"]), default=10)
+        mine = {"bbox": list(b), "lines": list(rb["lines"])}
+        for g in [g for g in groups if b[0] - room < g["bbox"][2] and g["bbox"][0] < b[2] + room
+                  and b[1] - room < g["bbox"][3] and g["bbox"][1] < b[3] + room]:
+            groups.remove(g)
+            mine = {"bbox": [min(g["bbox"][0], mine["bbox"][0]), min(g["bbox"][1], mine["bbox"][1]),
+                             max(g["bbox"][2], mine["bbox"][2]), max(g["bbox"][3], mine["bbox"][3])],
+                    "lines": g["lines"] + mine["lines"]}
+        groups.append(mine)
+    return groups
+
+
+def _turned_item(rb: dict) -> dict:
+    """Text up the margin or at an angle (the stamp of a preprint server, the label of an axis):
+    shown from the page. Set level in its narrow box it was a heap of single letters."""
+    spans = [sp for ln in rb["lines"] for sp in ln["spans"]]
+    style = _span_style(spans)
+    text = " ".join("".join(sp.get("text", "") for sp in ln["spans"]).strip() for ln in rb["lines"]).strip()
+    return {"type": "formula", "text": text, "bbox": list(rb["bbox"]),
+            "style": style, "line_height": style["size"] * 1.2, "list_marker": None, "ph": None, "math": [], "turned": True}
+
+
 def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
     """Build typed blocks (heading/paragraph/list/table/image) with style + bbox metadata."""
     raw_blocks = page_payload.get("raw_blocks", [])
@@ -775,7 +973,11 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
     text_items: list[dict] = []
     all_sizes: list[float] = []
     runs_by_id = {r["id"]: r for r in page_payload.get("math_runs", [])}
-    for rb in _split_tab_segments(raw_blocks):
+    tangled = set(page_payload.get("tangled") or [])
+    space = _LineSpace()
+    parts_of: list[tuple[dict, list]] = []
+    text_items += [_turned_item(g) for g in _turned_groups([rb for rb in raw_blocks if rb.get("turned")])]
+    for rb in _split_tab_segments([rb for rb in raw_blocks if not rb.get("turned")]):
         if any(_bbox_in(rb["bbox"], tz) for tz in table_zones):
             continue
         lines, span_lists, line_bboxes, ph_lines = _line_texts_ph(rb, set())
@@ -814,6 +1016,14 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
                 segments.extend(("text", r) for r in _style_runs(*seg))
             else:
                 segments.append((kind, seg))
+        for kind, run in segments:
+            if kind == "text":
+                size = _span_style([sp for ln in run[1] for sp in ln])["size"] or 10
+                space.learn(size, run[0], [(t, b, False, _baseline(sp, b)) for t, sp, b in zip(run[0], run[1], run[2])])
+        parts_of.append((rb, segments))
+    for rb, segments in parts_of:
+        segments = [(k, r) for k, run in segments
+                    for r in (_split_paragraphs(run, space, rb.get("margin")) if k == "text" and not page_payload.get("scan") else [run])]
         for kind, (run_lines, run_spans, run_bboxes, run_phs) in segments:
             text = "\n".join(run_lines)
             ph_text = "\n".join(p for p in run_phs if p)
@@ -837,6 +1047,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
                         "list_marker": None,
                         "ph": ph_text,
                         "math": math,
+                        "cell": rb.get("cell"),
                     }
                 )
                 continue
@@ -859,8 +1070,12 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
                     "list_marker": marker,
                     "ph": ph_text if math else None,
                     "math": math,
+                    "cell": rb.get("cell"),
+                    "margin": rb.get("margin"),
+                    # pictures of its formulas would show the words around them: all of it from the page
+                    "keep": "tangled" if any(m["id"] in tangled for m in math) else None,
                     "hang": _hang_indent(run_spans[0], bbox[0]),
-                    "geo": [(t, list(bb), _line_marker(t, sp) is not None)
+                    "geo": [(t, list(bb), _line_marker(t, sp) is not None, _baseline(sp, bb))
                             for t, bb, sp in zip(run_lines, run_bboxes, run_spans)],
                 }
             )
@@ -881,11 +1096,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
             it["type"] = "formula"
             it["level"] = 0
             continue
-        if it["list_marker"] and not (
-            # "2. Definition", clearly larger than the text: a numbered heading, not a list
-            page_payload.get("scan") and "\n" not in it["text"] and it["list_marker"][:1].isalnum()
-            and it["style"]["size"] >= 1.15 * median_size
-        ):
+        if it["list_marker"] and not _numbered_heading(it, text_items, median_size):
             it["type"] = "list"
             it["level"] = 0
         else:
@@ -913,7 +1124,7 @@ def build_blocks(page_payload: dict, page_no: int) -> list[dict]:
             c["level"] = level_of_size.get(c["style"]["size"], 3)
 
     if not page_payload.get("scan"):  # (what was read from a picture comes in paragraphs already)
-        text_items = _merge_paragraphs(text_items)
+        text_items = _merge_paragraphs(text_items, space)
     _mark_centred(text_items, page_width)
     _formula_crops(text_items)
     # re-apply list level from indent after merge
@@ -1053,6 +1264,10 @@ def _with_math(it: dict) -> dict:
         meta["code"] = it["code"]
     if it.get("crop"):
         meta["crop"] = it["crop"]
+    if it.get("turned"):
+        meta["turned"] = True
+    if it.get("keep"):
+        meta["keep"] = it["keep"]
     if it.get("math") and it.get("ph") and "{{m" in it["ph"]:
         meta["ph"] = it["ph"]
         meta["math"] = [{k: m[k] for k in ("id", "bbox", "baseline", "size")} for m in it["math"]]

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import EditTools from './EditTools';
 import { EstimateDialog, skipEstimate } from './EstimateDialog';
+import { translateMissing } from './MissingBanner';
 import { PANE_READY, unreadScan, useScanStore } from '../stores/scan';
 import type { TranslateEstimate } from '../types';
 import { BOOK_DEFAULT, BOOK_SIZES, pagedKind, useViewStore } from '../stores/view';
@@ -23,7 +24,7 @@ const EXPORT_ITEMS: { format: ExportFormat; label: string; suffix: string }[] = 
   { format: 'pdf_source_edited', label: '原文修改版 PDF（编辑过的原文）', suffix: '_原文修改版.pdf' },
 ];
 
-type TranslateAction = 'doc' | 'page' | 'page_force' | 'doc_force' | 'polish';
+type TranslateAction = 'doc' | 'page' | 'page_force' | 'doc_force' | 'missing' | 'polish';
 
 /** A menu button answers the press itself; `click` is kept for the keyboard (detail === 0). */
 function press(fn: () => void) {
@@ -157,6 +158,12 @@ export function Toolbar() {
     if (!activeId) return;
     setTrOpen(false);
     if (!(await translationReady())) return;
+    if (action === 'missing') {
+      const est = await api.translateEstimate(activeId, 'doc', undefined, false, true).catch(() => null);
+      if (est?.blocks === 0) toast('每一段都有译文了', 'success');
+      else await translateMissing(activeId);
+      return;
+    }
     if (action === 'polish') {
       try {
         const { job_id } = await api.polish(activeId);
@@ -315,6 +322,10 @@ export function Toolbar() {
           const b = pendingEstimate.body;
           setPendingEstimate(null);
           void startJob(b);
+        }}
+        onMissing={() => {
+          setPendingEstimate(null);
+          void translateMissing(String(activeId));
         }}
       />
     )}
@@ -567,6 +578,9 @@ export function Toolbar() {
               </button>
               <button type="button" className="menu-item" onClick={() => void translate('doc_force')}>
                 重新翻译全文
+              </button>
+              <button type="button" className="menu-item" onClick={() => void translate('missing')}>
+                补译没有译文的段落
               </button>
               <div className="menu-sep" />
               <button type="button" className="menu-item" onClick={() => void translate('polish')}>

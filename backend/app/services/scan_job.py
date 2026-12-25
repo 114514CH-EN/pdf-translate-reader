@@ -19,7 +19,7 @@ from ..config import UPLOAD_DIR
 from ..db import get_db
 from . import ocr, scan
 from .extract import EXTRACT_VER, extract_page
-from .page_store import insert_blocks
+from .page_store import insert_blocks, mark_references
 
 BATCHES = (1, 3, 8, 20, 45, 90)
 WRITE = threading.RLock()  # held while a document's PDF and pages are being replaced
@@ -306,6 +306,7 @@ def publish(doc_id: int, read: dict[int, dict]) -> bool:
                 pdf.close()
             if not _replace(tmp, path):
                 return False
+        mark = False
         with get_db() as db:
             for n, payload in pictures.items():
                 page = db.execute("SELECT id FROM pages WHERE doc_id=? AND page_no=?", (doc_id, n)).fetchone()
@@ -324,7 +325,10 @@ def publish(doc_id: int, read: dict[int, dict]) -> bool:
                 db.execute("DELETE FROM blocks WHERE page_id=? AND COALESCE(meta_json, '') NOT LIKE '%\"user\"%'", (page["id"],))
                 db.execute("UPDATE blocks SET order_idx=order_idx+100000 WHERE page_id=?", (page["id"],))
                 count = insert_blocks(db, doc_id, page["id"], n, payload)
+                mark = True
                 db.execute("UPDATE blocks SET order_idx=order_idx-100000+? WHERE page_id=? AND order_idx>=100000", (count, page["id"]))
+            if mark:
+                mark_references(db, doc_id)
             for f in (f for n in good for f in (d / "assets").glob(f"*_{n:04d}_*")):
                 try:
                     f.unlink()

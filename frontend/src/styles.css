@@ -336,21 +336,25 @@ textarea {
   flex: 0 1 220px;
 }
 
-.scan-banner .scan-hint {
+.scan-banner .scan-hint,
+.missing-banner .scan-hint {
   color: var(--text-dim);
   min-width: 0;
 }
 
-.scan-banner .scan-said {
+.scan-banner .scan-said,
+.missing-banner .scan-said {
   color: inherit;
 }
 
-.scan-banner .btn {
+.scan-banner .btn,
+.missing-banner .btn {
   flex: none;
 }
 
 /* its buttons stand at the end, wherever the words stop */
-.scan-banner .btn:first-of-type {
+.scan-banner .btn:first-of-type,
+.missing-banner .btn:first-of-type {
   margin-left: auto;
 }
 
@@ -968,6 +972,12 @@ textarea {
   border-radius: var(--radius-sm);
 }
 
+.abs-paragraph,
+.abs-list,
+.abs-heading {
+  overflow: visible; /* its content cuts itself, see below */
+}
+
 .abs-block.hovered {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 50%, transparent);
@@ -976,7 +986,8 @@ textarea {
 .abs-block-content {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* the feet of the last line may stand a little below the box; what is far outside is cut */
+  clip-path: inset(-3px);
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;

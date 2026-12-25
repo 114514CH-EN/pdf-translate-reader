@@ -31,3 +31,26 @@ def insert_blocks(db, doc_id: int, page_id: int, page_no: int, payload: dict) ->
             ),
         )
     return len(blocks)
+
+
+def mark_references(db, doc_id: int) -> int:
+    """The list of references stays as it is printed: names, titles and journals are looked up in
+    the original wording, and set anew its entries lost their numbers and ran into each other.
+    Its blocks get meta.keep; a reader who wants one translated can still ask for that block."""
+    from .paper_index import reference_list
+
+    rows = db.execute(
+        "SELECT id, page_no, order_idx, type, level, text, bbox_json, meta_json FROM blocks WHERE doc_id=?"
+        " ORDER BY page_no, order_idx", (doc_id,)).fetchall()
+    blocks = [{**dict(r), "bbox": json.loads(r["bbox_json"] or "[0,0,0,0]")} for r in rows]
+    keep = {b["id"] for b in reference_list(blocks)}
+    for b in blocks:
+        meta = json.loads(b["meta_json"] or "{}")
+        if (b["id"] in keep) == (meta.get("keep") == "refs"):
+            continue
+        if b["id"] in keep:
+            meta["keep"] = "refs"
+        else:
+            meta.pop("keep")
+        db.execute("UPDATE blocks SET meta_json=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), b["id"]))
+    return len(keep)

@@ -8,6 +8,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from ..db import get_db
+from .carry import as_printed
 from .export_common import MathImages, block_html, font_archive, math_body, parse_md_table
 from .page_assets import inline_math_rects, remove_math_line_art
 
@@ -47,6 +48,8 @@ def export_translated_pdf(doc_id: int, out_path: Path, lang: str) -> Path:
                 elif not d["translation"]:
                     d["translation"] = src_text or d["text"]
                     d["layout_json"] = json.dumps({k: v for k, v in src_layout.items() if k != "bbox"}) if src_layout else d["layout_json"]
+            elif '"keep"' in (d["meta_json"] or "") and as_printed(json.loads(d["meta_json"]), d["text"], d["translation"]):
+                d["translation"] = None  # the page itself shows it best
             fixed.append(d)
         blocks = fixed
 
@@ -328,7 +331,11 @@ def _restore_regions(page, orig, page_no: int, rects: list[fitz.Rect]) -> None:
 
 
 def _draw_block(page, bbox: fitz.Rect, text: str, style: dict, arch, css, body: str | None = None) -> None:
-    box = fitz.Rect(bbox.x0, bbox.y0, bbox.x1, max(bbox.y1, bbox.y0 + (style.get("size") or 12) * 1.4))
+    size = style.get("size") or 12
+    # one line: Chinese letters stand lower in their line than Latin ones, and a caption came to
+    # lie on the upper line of its table
+    y0 = bbox.y0 - (min(0.16 * size, 1.3) if bbox.height < 1.7 * size else 0)
+    box = fitz.Rect(bbox.x0, y0, bbox.x1, max(bbox.y1, y0 + size * 1.4))
     html = block_html(text, style, body=body)
     page.insert_htmlbox(box, html, css=css, archive=arch, scale_low=0.55, overlay=True)
 
@@ -354,7 +361,18 @@ def _draw_table(page, meta: dict, trans: str, style: dict, arch, css, mi=None, p
                 cell_style["color"] = c["color"]
             if c.get("bold") or (r_i == 0 and "bold" not in c):
                 cell_style["bold"] = True
-            inner = fitz.Rect(rect.x0 + 1.5, rect.y0 + 1.5, rect.x1 - 1.5, rect.y1 - 1)
+            if c.get("size"):
+                cell_style["size"] = c["size"]
+            if c.get("align"):
+                cell_style["align"] = c["align"]
+            # on the line the source text stands on; in tightly set rows one line may reach into
+            # the white below, instead of every cell being shrunk by itself
+            size = float(cell_style.get("size") or 10)
+            left, top, right = (c.get("inset") or [3, 2, 3])[:3]
+            y0 = max(rect.y0 - 2, min(rect.y0 + float(top or 0) - 0.22 * size, rect.y1 - size))
+            x0 = rect.x0 + (1.5 if c.get("align") else min(max(float(left or 0) - 0.5, 1.5), 0.5 * rect.width))
+            x1 = rect.x1 - (min(max(float(right or 0) - 0.5, 1.5), 0.4 * rect.width) if c.get("align") == "right" else 1.5)
+            inner = fitz.Rect(x0, y0, x1, max(rect.y1 - 1, y0 + 1.4 * size))
             html = block_html(text, cell_style, scale=0.92, body=math_body(text, meta, page_no, mi, scale=0.92))
             page.insert_htmlbox(inner, html, css=css, archive=arch, scale_low=0.5, overlay=True)
     else:

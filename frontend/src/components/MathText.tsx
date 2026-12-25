@@ -11,9 +11,28 @@ import type { MathRun } from '../types';
 export interface PageImage {
   /** URL of the full original render of the page */
   url: string | null | undefined;
+  /** the same page drawn at the size it is shown at (see sharp) */
+  sharp?: string | null;
   /** page size in PDF pt */
   width: number;
   height: number;
+}
+
+const SCALES = [1, 1.25, 1.5, 2, 2.5, 3];
+
+/** The picture of the page that fits `pxPerPt` best: a picture twice as large that the browser
+ *  shrinks loses the thinnest strokes of a formula, one that it enlarges is soft. */
+export function sharp(url: string | null | undefined, pxPerPt: number): string | null {
+  if (!url) return null;
+  const want = pxPerPt * (window.devicePixelRatio || 1);
+  const s = SCALES.find((x) => x >= want * 0.97) ?? SCALES[SCALES.length - 1];
+  return `${url}${url.includes('?') ? '&' : '?'}s=${s}`;
+}
+
+/** The sharp picture over the one that is there already: nothing flashes while it loads. */
+export function cropImage(page: PageImage): string | undefined {
+  if (!page.url) return undefined;
+  return page.sharp ? `url("${page.sharp}"), url("${page.url}")` : `url("${page.url}")`;
 }
 
 const PH = /\{\{(m\d+)\}\}/g;
@@ -31,7 +50,7 @@ function InlineFormula({ run, page, basePt }: { run: MathRun; page: PageImage; b
     width: `${(x1 - x0) * e}em`,
     height: `${(y1 - y0) * e}em`,
     verticalAlign: `${-(y1 - run.baseline) * e}em`,
-    backgroundImage: page.url ? `url("${page.url}")` : undefined,
+    backgroundImage: cropImage(page),
     backgroundRepeat: 'no-repeat',
     backgroundSize: `${page.width * e}em ${page.height * e}em`,
     backgroundPosition: `${-x0 * e}em ${-y0 * e}em`,
@@ -103,7 +122,7 @@ export function OrigCrop({
         top: (y0 - offset[1]) * zoom,
         width: (x1 - x0) * zoom,
         height: (y1 - y0) * zoom,
-        backgroundImage: `url("${page.url}")`,
+        backgroundImage: cropImage(page),
         backgroundRepeat: 'no-repeat',
         backgroundSize: `${page.width * zoom}px ${page.height * zoom}px`,
         backgroundPosition: `${-x0 * zoom}px ${-y0 * zoom}px`,
@@ -132,7 +151,7 @@ export function OrigFigure({
       style={{
         width: (x1 - x0 + 4) * scale,
         height: (y1 - y0 + 4) * scale,
-        backgroundImage: `url("${page.url}")`,
+        backgroundImage: cropImage(page),
         backgroundRepeat: 'no-repeat',
         backgroundSize: `${page.width * scale}px ${page.height * scale}px`,
         backgroundPosition: `${-(x0 - 2) * scale}px ${-(y0 - 2) * scale}px`,

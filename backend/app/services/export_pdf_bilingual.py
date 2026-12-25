@@ -13,6 +13,7 @@ import pymupdf as fitz
 from ..config import UPLOAD_DIR
 from ..db import get_db
 from . import page_assets
+from .carry import as_printed
 from .export_common import MathImages, block_html, font_archive, math_body
 
 
@@ -104,6 +105,8 @@ def export_bilingual_pdf(doc_id: int, out_path: Path, lang: str) -> Path:
                 put_figure(page_no, fitz.Rect(rect))
                 continue
             r = item
+            if '"turned"' in (r["meta_json"] or ""):
+                continue  # the stamp in the margin
             if r["type"] == "formula":
                 put_figure(page_no, fitz.Rect(json.loads(r["bbox_json"])) + (-2, -2, 2, 2))
                 continue
@@ -117,6 +120,12 @@ def export_bilingual_pdf(doc_id: int, out_path: Path, lang: str) -> Path:
             meta = json.loads(r["meta_json"] or "{}")
             src_text = meta.get("ph") or r["text"]
             orig_size = float(json.loads(r["style_json"] or "{}").get("size") or 11)
+            if as_printed(meta, r["text"], r["translation"]):  # once, as it stands on the page
+                if meta["keep"] == "tangled":
+                    put_figure(page_no, fitz.Rect(json.loads(r["bbox_json"])) + (-2, -2, 2, 2))
+                else:
+                    put_html(block_html(r["text"], {"size": 9.5, "color": 0x333333}))
+                continue
             src_style = {"size": 9, "color": 0x888888}
             tgt_style = {
                 "size": 11,

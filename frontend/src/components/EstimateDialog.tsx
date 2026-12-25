@@ -28,7 +28,7 @@ function fmtTokens(n: number): string {
   return String(n);
 }
 
-function money(v: number, cur: string): string {
+export function money(v: number, cur: string): string {
   return `${cur}${v < 0.01 ? v.toFixed(4) : v.toFixed(2)}`;
 }
 
@@ -43,11 +43,14 @@ export function EstimateDialog({
   est,
   force,
   onConfirm,
+  onMissing,
   onCancel,
 }: {
   est: TranslateEstimate;
   force: boolean;
   onConfirm: () => void;
+  /** translate only what has no translation yet */
+  onMissing?: () => void;
   onCancel: () => void;
 }) {
   const [dontAsk, setDontAsk] = useState(false);
@@ -121,6 +124,11 @@ export function EstimateDialog({
           <button type="button" className="btn" onClick={onCancel}>
             取消
           </button>
+          {onMissing && !force && est.stale > 0 && est.blocks > est.stale && (
+            <button type="button" className="btn" onClick={onMissing}>
+              {`只翻译没有译文的 ${est.blocks - est.stale} 个`}
+            </button>
+          )}
           <button type="button" className="btn btn-primary" autoFocus onClick={confirm}>
             开始翻译
           </button>

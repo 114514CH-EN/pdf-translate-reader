@@ -838,6 +838,23 @@ v1.10.1 把质感全砍了，方向错了。这一版按几篇公认的做法重
 - 顺手修了小页的一个老问题：打开「全部卡片」时它从卡片上掉下来，有时会停在那一周的格子前面。现在等它落地再让开（`stepAside`）。
 - 测试：`tools/e2e/review.js` 十四个主题各走一遍；`tools/e2e/settings.js` 加五套主题和「跟随系统」。复习时闲着的主线程占用：五处都是约 1 ms/s。
 
+### M81 翻译质量：版面识别、译文搬家、补译 + v1.29.0（2026-12-25）✅
+
+- 起因：「感觉目前的翻译功能有问题」。先在真实文档上对照着找问题，再用自己造的 PDF 重现，测试里只有造出来的文字。
+- **最大的原因**：新版 PyMuPDF 的 `find_tables()` 先问一个版面模型，模型没认出来的表格一律丢掉，有框线的也不例外，整页就成了一堆散字。现在 `_find_tables` 用 `use_layout=False`，只看画出来的线；同一份文档在不同版本的 PyMuPDF 下结果一样。
+- `extract.py`（EXTRACT_VER 30）
+  - `_open_tables`：只有横线的表格。行来自文字的行，列来自最满的几行共同的空隙，跨列的表头和写在两行中间的标签都算进去；每行都有线时，两条线之间就是一行。
+  - `_is_drawn` / `_is_chart` / `_is_frame`：分式线、图表网格不是表格；拿表格当外框的习题按正文读（`_by_cells`，边界就是段落的右边距）。
+  - `_mark_equation_editor`：一页的正文不是 Times，而 Times 和 Symbol 只成单个字母出现，那就是旧公式编辑器。`_mark_scripts`：正文字体里的上下标。`_SYMBOL`：Symbol 字体的私用区字符。
+  - `_clear_of_text`、`_ink`：公式的截图不带前一个字的边和下一行字的头。`_Printed`：印了两遍的字只读一遍。
+- `structure.py`：`_LineSpace` 从「句子没完的两行」学出这一页的正常行距，比它大的就是段间距；`_broken_off`：下一行第一个词本来放得下却换了行，就是有意换的。`_reading_order`：铺满页面的背景图以前被当成分界，页面上的块会出现两遍。
+- `carry.py` + `_reextract_document`：重新识别后一段变三段时，译文按句对、按行、最后按「长度 + 公式 + 数字 + 编号」拆开；拆得没把握的标 `cache_key='stale'`，搬不过去的块标 `meta.lost`。
+- `meta.keep`：`refs`（参考文献）和 `tangled`（公式和文字分不开）保持原样，不问模型；导出时留着原页的样子。
+- `translate_worker.py`：漏掉的条目单独再问，整批答不出来就对半拆；`only_missing` 只翻没有译文的和标了 stale 的；`cut_short` 拦概括。没有改 PROMPT_VER：改了会让每份文档的「翻译全文」都变成整份重翻。
+- 顺手修的：朗读在小页跳起来的时候结束，它落下以后会一直站在那段旁边（`readingNow`）。
+- 前端：`MissingBanner`（补译条）、`sharp()`（按显示大小取公式图，`original.png?s=`）、`shownAsPrinted`、字体按名字分衬线时先排除 sans。
+- 测试：`test_layout_reading.py`、`test_carry.py`、`test_translate_worker.py`、`tools/e2e/translate.js`。**没有试过**：真实模型在新提示词下的译文（只用替身模型测过流程）。
+
 ## 三、待完成计划（按优先级）
 
 ### P0 — 用真实 API 跑通全链路（需要你）

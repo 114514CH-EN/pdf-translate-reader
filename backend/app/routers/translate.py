@@ -29,6 +29,7 @@ def start_translate(payload: dict):
         "block_ids": payload.get("block_ids"),
         "force": bool(payload.get("force")),
         "overwrite_edits": bool(payload.get("overwrite_edits")),
+        "only_missing": bool(payload.get("only_missing")),
         "target_lang": payload.get("target_lang"),
     }
     documents.wait_upgraded(int(doc_id))

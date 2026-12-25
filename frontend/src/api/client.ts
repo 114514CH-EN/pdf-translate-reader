@@ -382,8 +382,9 @@ export const api = {
     return request(`/documents/${encodeURIComponent(id)}/progress`);
   },
 
-  translateEstimate(id: string, scope: 'doc' | 'page', pageNo?: number, force = false): Promise<TranslateEstimate> {
+  translateEstimate(id: string, scope: 'doc' | 'page', pageNo?: number, force = false, missing = false): Promise<TranslateEstimate> {
     const q = new URLSearchParams({ scope, force: String(force) });
+    if (missing) q.set('missing', 'true');
     if (pageNo) q.set('page_no', String(pageNo));
     return request(`/documents/${encodeURIComponent(id)}/translate-estimate?${q}`);
   },

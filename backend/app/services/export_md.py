@@ -63,6 +63,8 @@ def export_markdown(doc_id: int, out_path: Path, lang: str, bilingual: bool = Fa
             if r["type"] == "image":
                 continue  # raster images are emitted as figures
             meta = json.loads(r["meta_json"] or "{}")
+            if '"turned"' in (r["meta_json"] or ""):
+                continue  # the stamp in the margin
             if r["type"] == "formula":
                 if src is not None:
                     b64 = base64.b64encode(

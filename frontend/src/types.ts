@@ -128,6 +128,10 @@ export interface PageFigure {
 export interface BlockMeta {
   /** source text with formula placeholders {{mN}} */
   ph?: string;
+  /** shown as printed instead of translated: list of references, text and formulas in a tangle */
+  keep?: 'refs' | 'tangled' | null;
+  /** runs up the margin or along a drawing: part of the page's picture, not of its text */
+  turned?: boolean;
   /** put on the page by the reader (text box, picture, line): not part of the PDF */
   user?: boolean;
   /** a drawn shape instead of a picture */
@@ -248,6 +252,8 @@ export interface TranslateRequest {
   page_no?: number;
   block_ids?: string[];
   force?: boolean;
+  /** only blocks without a translation, or with one an update could not fit to them */
+  only_missing?: boolean;
   target_lang?: string;
 }
 
@@ -384,6 +390,12 @@ export interface TranslateEstimate {
   currency: string;
   model: string | null;
   seconds: number;
+  /** how many blocks have a translation at all */
+  translated?: number;
+  /** … that had a translation before the page was read again */
+  lost?: number;
+  /** the first page with something to translate */
+  first_page?: number | null;
 }
 
 export interface BackupInfo {
